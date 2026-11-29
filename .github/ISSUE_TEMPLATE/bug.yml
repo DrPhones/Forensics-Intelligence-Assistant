@@ -1,0 +1,17 @@
+name: Bug report
+description: Report a reproducible problem using synthetic inputs.
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Release or commit, operating system, and Python version.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps, expected behavior, and actual behavior
+      description: Provide commands and synthetic inputs. Remove personal data and sensitive paths. Report vulnerabilities privately using SECURITY.md.
+    validations:
+      required: true
