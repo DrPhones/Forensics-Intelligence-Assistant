@@ -7,6 +7,7 @@
 2. The local items in `LOCAL_VALIDATION_QUEUE.md`, LV-001 and LV-002 first, then LV-010.
 3. Fix the GitHub account billing lock so CI jobs start (KI-010), then the Windows results.
 4. Review ADR-0008 and the iLEAPP adapter.
+5. Decide on ADR-0009 (signed custody; an optional, pinned `cryptography` dependency).
 
 ## Publication and CI (approved by the owner on 2026-12-02)
 
@@ -35,8 +36,9 @@ real device extraction would be needed to test.
 
 ## Then (Phase 0.2 directive, in order)
 
-1. Risk remediation plan for the listed KIs, with ADR-0009 on signing custody events, external
-   trust anchors, signed checkpoints, key management and rotation, and offline verification.
+1. ~~Risk remediation plan and ADR-0009.~~ Done: `docs/security/RISK_REMEDIATION_PLAN.md`,
+   ADR-0009 proposed. Next from the plan without owner decisions: KI-024 (validate custody event
+   structure).
 2. Static review of Windows behaviour (paths, junctions, UNC, long paths, locking), recorded
    until CI can run.
 3. Independent review of the phase 0.2 changes, then the phase report to the owner.
