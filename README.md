@@ -25,7 +25,25 @@ Replace `<demo-dir>` with the directory printed by the first command. A successf
 
 The tool opens evidence read-only, reads it in chunks, and refuses to overwrite an existing manifest. The JSON manifest contains the schema version, SHA-256 digest, and byte count. File names are omitted so an evidence copy can be verified after renaming.
 
-Use a stable working copy and store the manifest through a trusted channel. The verifier compares content against the manifest you supply. The manifest is unsigned. Acquisition provenance, chain-of-custody records, timeline analysis, mobile acquisition, and AI-assisted review are outside the scope of this prototype.
+Use a stable working copy and store the manifest through a trusted channel. The verifier compares content against the manifest you supply. The manifest is unsigned. This script does not record acquisition provenance or chain of custody; the `fia` package below does.
+
+## FIA core (Genesis, experimental)
+
+The `fia` package (Python standard library only) runs a complete, limited case workflow on synthetic data. It creates a case with an authorization record and acquires evidence into a read-only working copy whose hash is verified. It parses SQLite and property-list files, builds a timeline with provenance, keeps a hash-chained custody log, writes JSON and HTML reports, and verifies the whole case read-only:
+
+```console
+python -m fia synthetic --output-dir demo/src
+python -m fia init --case-dir demo/case --case-id DEMO-1 --title "Synthetic demo" --examiner "Examiner A" --auth-ref LAB-1 --auth-scope sqlite,plist --auth-valid-until 2099-12-31
+python -m fia add --case-dir demo/case --source demo/src/synthetic_messages.db
+python -m fia add --case-dir demo/case --source demo/src/synthetic_settings.plist
+python -m fia analyze --case-dir demo/case
+python -m fia report --case-dir demo/case
+python -m fia verify --case-dir demo/case
+```
+
+`verify` prints the custody head hash. Keep it outside the case (for example with the report you deliver); later, `python -m fia verify --case-dir demo/case --expected-head <hash>` fails if any event recorded up to then was removed.
+
+The SQLite engine reads only FIA's synthetic test schema, not real application databases. Mobile app parsers, recovery, timeline correlation and AI-assisted review are not implemented yet. See [docs/memory/CAPABILITY_MATRIX.md](docs/memory/CAPABILITY_MATRIX.md) for what is tested, and [docs/architecture/ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md) for the design.
 
 ## Run the tests
 

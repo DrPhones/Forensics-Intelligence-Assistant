@@ -1,0 +1,28 @@
+# Capability Matrix
+
+Statuses: Planned · Researching · Integrated · Implemented · Tested · Validated ·
+Independently Reviewed · Production Ready · Deprecated. "Tested" means automated tests on
+synthetic data pass. Nothing is Validated (no scientific validation against reference data) and
+nothing is Production Ready.
+
+| Capability | Status | Implementation | Tests | Limitations | Platforms | Version | Deps / License |
+|---|---|---|---|---|---|---|---|
+| Hash and verify a file against a v1 manifest | Tested (pre-existing) | `evidence_integrity.py` | `tests/test_evidence_integrity.py` | Unsigned manifest | Any (Py ≥ 3.11) | — | stdlib / Apache-2.0 |
+| Case creation with authorization record | Tested (review pending) | `fia/case.py`, `fia/model.py` | `test_fia_integrity.py` | Self-declared authorization (KI-009) | Linux tested; Windows pending (KI-010) | 0.1.0.dev0 | stdlib |
+| Read-only acquisition into a verified working copy | Tested (review pending) | `fia/evidence.py`, `fia/hashing.py` | vertical slice, integrity, input tests | Single file; SQLite WAL not acquired (KI-008) | Linux tested; Windows pending (KI-010) | 0.1.0.dev0 | stdlib |
+| Evidence DNA registry | Tested | `fia/evidence.py` | vertical slice | Review status always `unreviewed` | Linux tested; Windows pending (KI-010) | 0.1.0.dev0 | stdlib |
+| Hash-chained chain of custody | Tested (review pending) | `fia/custody.py` | tampering tests | Unsigned (KI-001) | Linux tested; Windows pending (KI-010) | 0.1.0.dev0 | stdlib |
+| Engine protocol v1 + static registry | Tested | `fia/engines/base.py`, `__init__.py` | engine tests | Gaps (KI-005) | Linux tested; Windows pending (KI-010) | fia.engine/1 | stdlib |
+| SQLite engine (synthetic messages schema) | Tested | `fia/engines/sqlite_messages.py` | engine tests, regression tests (NUL, empty cells, UTF-16, memory, output budget, undecodable text) | Synthetic schema only; no deleted-record recovery; no query time budget (KI-003); no UNC paths (KI-014); SQLite holds a whole cell in its memory (KI-021) | Linux tested; Windows pending (KI-010) | 0.1.4 | stdlib |
+| Generic plist engine | Tested | `fia/engines/plist_generic.py` | engine tests, fuzz, regression tests (shared references, long keys, output budget, key paths, large data values, per-value memory, branch-local limits, shared dictionaries, non-text keys) | No NSKeyedArchiver decoding | iOS-style plists; Linux tested, Windows pending | 0.2.5 | stdlib |
+| Timeline (UTC, raw value kept) | Tested | engines + `fia/report.py` | vertical slice | Ordering only; no correlation | Linux tested; Windows pending (KI-010) | 0.1.0.dev0 | stdlib |
+| Provenance on every artifact and event | Tested | `fia/model.py`, engines | vertical slice, report provenance check | — | Linux tested; Windows pending (KI-010) | 0.1.0.dev0 | stdlib |
+| JSON + static HTML report | Tested | `fia/report.py` | vertical slice, XSS test | Not a judicial report format | Linux tested; Windows pending (KI-010) | fia.report/1 | stdlib |
+| Read-only independent verifier | Tested (review pending) | `fia/verify.py` | integrity tests | Local trust only | Linux tested; Windows pending (KI-010) | 0.1.0.dev0 | stdlib |
+| Synthetic evidence generator | Tested | `fia/synthetic.py` | all FIA tests | Two formats | Linux tested; Windows pending (KI-010) | 0.1.0.dev0 | stdlib |
+| Environment audit | Tested | `scripts/environment_audit.py` | `test_environment_audit.py` | Run on the container only (KI-002) | Linux/Windows/macOS | 1 | stdlib |
+| iOS / Android parsers via iLEAPP / ALEAPP | Researching | — | — | License and isolation plan in registry | iOS, Android | — | MIT |
+| AI / agents in the product | Planned | — | — | — | — | — | — |
+
+\* "Independently Reviewed" is by the `fia-independent-reviewer` agent in this session (see
+TEST_RESULTS.md). It is not an independent human review, which release gates require.
