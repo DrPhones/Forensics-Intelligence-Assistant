@@ -19,7 +19,8 @@ from . import custody
 from .case import load_case, verified_case
 from .hashing import copy_with_hash, open_regular, sha256_file
 from .model import EVIDENCE_SCHEMA, EVIDENCE_TYPES, Case, FIAError, stable_id, utc_now
-from .storage import CaseLayout, CaseLock, read_json, write_bytes_atomic, write_json_atomic
+from .storage import (CaseLayout, CaseLock, is_link, read_json, write_bytes_atomic,
+                      write_json_atomic)
 
 SQLITE_MAGIC = b"SQLite format 3\x00"
 DEFAULT_MAX_BYTES = 4 * 1024 * 1024 * 1024
@@ -144,7 +145,7 @@ def _remove_folder(folder: Path, names: tuple[str, ...]) -> None:
     """Undo a failed acquisition: the files this run creates, by name, then the empty folder.
     Nothing is followed through a link and nothing else is removed; anything unexpected is left
     in place and reported."""
-    if folder.is_symlink() or not folder.is_dir():
+    if is_link(folder) or not folder.is_dir():
         raise OSError(f"evidence/{folder.name} is no longer the folder this run created")
     for name in names:
         child = folder / name

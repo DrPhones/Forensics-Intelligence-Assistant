@@ -81,7 +81,7 @@ KI-021, also KI-028), then the rest.
 |---|---|
 | Severity | Medium |
 | Root cause | Windows has no `O_NOFOLLOW`, and `Path.is_symlink()` does not report directory junctions |
-| Impact | A narrow race: a link swapped in after the source check is opened; a folder swapped for a junction during a failed acquisition's cleanup could lose FIA-named files in the junction's target. Needs concurrent local write access |
+| Impact | A narrow race: a link swapped in after the source check is opened; a folder swapped for a junction during a failed acquisition's cleanup could lose FIA-named files in the junction's target. Needs concurrent local write access. (The Windows review found a worse form, a junction planted in advance under `reports/` or `evidence/`, which made `report` and `add` write into another case. Fixed 2026-12-02: `load_case` refuses name-surrogate reparse points and checks real paths, and `report` checks its paths before writing; tests in `JunctionTest`, the real-junction one Windows-only) |
 | Mitigation | On Windows, after opening, compare `os.fstat` of the handle with the `os.lstat` taken before (device and file index), and refuse reparse points through `st_file_attributes` and `st_reparse_tag` (standard library). Use `os.path.isjunction` (Python 3.12+) or the reparse tag on 3.11 before cleanup |
 | Tests | Windows-only tests creating a symlink (where permitted) and a junction (`mklink /J` or `_winapi.CreateJunction`) at each checked point |
 | Acceptance | The tests pass on Windows CI; POSIX behaviour unchanged |
@@ -160,7 +160,7 @@ KI-021, also KI-028), then the rest.
 | Severity | Low |
 | Root cause | `Path.as_uri()` turns a UNC path into `file://server/share/...`. SQLite's URI rules (sqlite.org/uri.html) accept only an empty or `localhost` authority; any other is an error unless SQLite was built with `SQLITE_ALLOW_URI_AUTHORITY`, which Python's bundled SQLite cannot be assumed to be |
 | Impact | SQLite evidence in a case on a network share gives `error` (handled) |
-| Mitigation | Test on Windows whether an empty-authority URI whose path keeps the UNC prefix (`file:////server/share/...`) opens read-only; it is not described in SQLite's documentation, so it is adopted only if it works on the Python builds FIA supports. Otherwise refuse a network case directory at `init` with a clear message. Opening without a URI is not an option: it loses `mode=ro&immutable=1` |
+| Mitigation | Also strip a `\\?\` prefix, which `as_uri()` turns into `file://%3F/...`, and check a mapped drive, which may resolve to its UNC path (Windows review W-M4). Test on Windows whether an empty-authority URI whose path keeps the UNC prefix (`file:////server/share/...`) opens read-only; it is not described in SQLite's documentation, so it is adopted only if it works on the Python builds FIA supports. Otherwise refuse a network case directory at `init` with a clear message. Opening without a URI is not an option: it loses `mode=ro&immutable=1` |
 | Tests | Windows test on a local admin share (`\\localhost\C$\...`) when available; unit test of the URI builder on every platform |
 | Acceptance | SQLite evidence on a UNC case path analyses, or the case is refused up front |
 | Target | 0.2, with LV-003 |
@@ -234,5 +234,8 @@ KI-021, also KI-028), then the rest.
 ## Also tracked
 
 KI-027 (Windows process tree), KI-028 (no operating-system sandbox for external tools), KI-029
-(pin check reads metadata only) and KI-030 (adapter workspace outside the case) came with the
-iLEAPP adapter (ADR-0008). KI-028 shares the process caps planned for KI-025 and KI-021.
+(pin check reads metadata only), KI-030 (adapter workspace outside the case) and KI-031 (the
+tool's output is not kept) came with the iLEAPP adapter (ADR-0008). KI-028 shares the process caps
+planned for KI-025 and KI-021. KI-032 to KI-036 came from the Windows static review of 2026-12-02
+(Medium: KI-032 report replace on Windows, KI-033 case-only rename; Low: KI-034 to KI-036); they
+need a Windows machine or the Windows CI runner and are checked by LV-011.

@@ -17,7 +17,7 @@ from .evidence import load_registry
 from .hashing import sha256_file
 from .model import FIAError
 from .report import latest_events, read_recorded_json
-from .storage import CaseLayout, read_json
+from .storage import CaseLayout, is_link, read_json
 
 SHA256 = re.compile(r"[0-9a-f]{64}")
 WRITE_BITS = stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH
@@ -65,10 +65,11 @@ def _resolve(layout: CaseLayout, relative: str) -> Path | None:
 
 
 def _file_sha(path: Path) -> str | None:
-    """Hash of a regular file, or None when it is missing, a link or unreadable."""
-    if path.is_symlink() or not path.is_file():
-        return None
+    """Hash of a regular file, or None when it is missing, a link or unreadable. Checking the
+    path can itself raise (PermissionError on a folder without access), so it is inside the try."""
     try:
+        if path.is_symlink() or not path.is_file():
+            return None
         return sha256_file(path)[0]
     except (OSError, FIAError):
         return None
@@ -83,14 +84,17 @@ def _valid_manifest(data: object) -> bool:
 
 
 def _case_entries(layout: CaseLayout) -> set[str]:
-    """Every file, and every link, under evidence/, results/ and reports/ (links not followed)."""
+    """Every file, and every link, under evidence/, results/ and reports/ (links not followed;
+    a junction, which os.walk enters on Windows, is listed and not entered)."""
     entries = set()
     for directory in (layout.evidence_dir, layout.results_dir, layout.reports_dir):
         for current, dirnames, filenames in os.walk(directory):
-            for name in dirnames + filenames:
-                path = Path(current) / name
-                if name in filenames or path.is_symlink():
-                    entries.add(path.relative_to(layout.root).as_posix())
+            for name in list(dirnames):
+                if is_link(Path(current) / name):
+                    dirnames.remove(name)
+                    filenames.append(name)
+            for name in filenames:
+                entries.add((Path(current) / name).relative_to(layout.root).as_posix())
     return entries
 
 
@@ -162,7 +166,7 @@ def verify_case(case_dir: Path, check_originals: bool = True,
                    "working copy has write permission bits set")
         if check_originals:
             original = Path(item["original"]["path"])
-            original_sha = _file_sha(original) if original.exists() else None
+            original_sha = _file_sha(original)
             if original_sha is None:
                 record(f"evidence.{evidence_id}.original", "warn",
                        "original source is not accessible from here; not re-verified")

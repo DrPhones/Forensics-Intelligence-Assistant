@@ -20,6 +20,7 @@ import sys
 import tempfile
 import time
 import tracemalloc
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -185,6 +186,117 @@ class H1RegistryValidationTest(CaseFixture):
             self.skipTest("symbolic links are not available here")
         with self.assertRaisesRegex(FIAError, "structure is incomplete or altered"):
             load_case(self.case_dir)
+
+
+class JunctionTest(CaseFixture):
+    """Windows directory junctions (review W-H1): Path.is_symlink() is false for one, while
+    is_dir(), open() and os.replace() follow it, and creating one needs no privilege. Elsewhere
+    a symbolic link stands in, with FIA's lstat check patched to miss it the way is_symlink()
+    misses a junction, so the real-path check behind it is what is tested."""
+
+    def other_case_reports(self) -> Path:
+        other = self.tmp / "other-case-reports"
+        other.mkdir()
+        (other / "report.json").write_text("the other case's report", encoding="utf-8")
+        return other
+
+    def link_reports_to(self, target: Path) -> None:
+        self.layout.reports_dir.rename(self.tmp / "reports-moved")
+        try:
+            self.layout.reports_dir.symlink_to(target, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symbolic links are not available here")
+
+    def test_a_reports_folder_leading_outside_the_case_is_refused_by_its_real_path(self) -> None:
+        self.report_case()
+        other = self.other_case_reports()
+        self.link_reports_to(other)
+        with mock.patch("fia.case.is_link", return_value=False):
+            with self.assertRaisesRegex(FIAError, "escapes the case directory"):
+                load_case(self.case_dir)
+            with self.assertRaises(FIAError):
+                build_report(self.case_dir)
+        self.assertEqual(sorted(p.name for p in other.iterdir()), ["report.json"])
+        self.assertEqual((other / "report.json").read_text(encoding="utf-8"),
+                         "the other case's report")
+
+    def test_a_reports_folder_swapped_after_opening_is_not_written_through(self) -> None:
+        self.report_case()
+        other = self.other_case_reports()
+
+        def load_then_swap(case_dir: Path) -> object:
+            opened = load_case(case_dir)
+            self.link_reports_to(other)
+            return opened
+        with mock.patch("fia.report.load_case", load_then_swap), \
+                self.assertRaisesRegex(FIAError, "escapes the case directory"):
+            build_report(self.case_dir)
+        self.assertEqual(sorted(p.name for p in other.iterdir()), ["report.json"])
+        self.assertEqual((other / "report.json").read_text(encoding="utf-8"),
+                         "the other case's report")
+
+    def test_a_linked_folder_inside_the_case_is_listed_and_fails_verification(self) -> None:
+        """os.walk files a link to a folder under folders, so it was never listed, and on
+        Windows it enters a junction. A link is listed as an entry and never entered."""
+        self.report_case()
+        outside = self.tmp / "outside-folder"
+        outside.mkdir()
+        (outside / "x.json").write_text("{}", encoding="utf-8")
+        try:
+            (self.layout.results_dir / "linked").symlink_to(outside, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symbolic links are not available here")
+        result = verify_case(self.case_dir)
+        self.assertIn("case.unrecorded_files", failed(result))
+        self.assertEqual(listed(result, "case.unrecorded_files"), ["results/linked"])
+
+    def test_only_name_surrogate_reparse_points_count_as_links(self) -> None:
+        directory = stat.S_IFDIR | 0o755
+        for tag, expected in ((0xA0000003, True),    # junction (mount point)
+                              (0xA000000C, True),    # symbolic link
+                              (0x9000001A, False),   # OneDrive placeholder
+                              (0x80000013, False),   # deduplicated file
+                              (0, False)):
+            with self.subTest(hex(tag)):
+                info = types.SimpleNamespace(st_mode=directory, st_reparse_tag=tag)
+                self.assertEqual(storage.is_link_status(info), expected)
+        self.assertTrue(storage.is_link_status(types.SimpleNamespace(st_mode=stat.S_IFLNK)))
+
+    @unittest.skipUnless(sys.platform == "win32", "directory junctions exist only on Windows")
+    def test_a_real_junction_is_refused(self) -> None:
+        import _winapi
+        self.report_case()
+        other = self.other_case_reports()
+        self.layout.reports_dir.rename(self.tmp / "reports-moved")
+        _winapi.CreateJunction(str(other), str(self.layout.reports_dir))
+        self.assertTrue(storage.is_link(self.layout.reports_dir))
+        with self.assertRaises(FIAError):
+            load_case(self.case_dir)
+        with self.assertRaises(FIAError):
+            build_report(self.case_dir)
+        self.assertEqual(sorted(p.name for p in other.iterdir()), ["report.json"])
+
+
+class OriginalAccessTest(CaseFixture):
+    def test_an_original_that_cannot_be_checked_is_a_warning_not_an_abort(self) -> None:
+        # Review W-L10: a folder without access makes even exists() raise PermissionError.
+        entry = self.report_case()
+        original = Path(entry["original"]["path"])
+        real_exists, real_is_symlink = Path.exists, Path.is_symlink
+
+        def denied(real):
+            def check(path: Path, *args: object, **kwargs: object) -> bool:
+                if path == original:
+                    raise PermissionError(13, "Permission denied")
+                return real(path, *args, **kwargs)
+            return check
+        with mock.patch.object(Path, "exists", denied(real_exists)), \
+                mock.patch.object(Path, "is_symlink", denied(real_is_symlink)):
+            result = verify_case(self.case_dir)
+        check = next(item for item in result["checks"]
+                     if item["check"] == f"evidence.{entry['evidence_id']}.original")
+        self.assertEqual(check["status"], "warn")
+        self.assertTrue(result["verified"])
 
 
 class H2PlistSharedReferenceTest(unittest.TestCase):
@@ -886,7 +998,7 @@ class ThirdReviewCaseTest(CaseFixture):
             self.skipTest("symbolic links are not available here")
         with self.failing_manifest_write(plant), self.assertRaises(OSError):
             add_evidence(self.case_dir, self.sources["plist"], today=TODAY)
-        self.assertEqual(stat.S_IMODE(target.stat().st_mode), stat.S_IREAD)
+        self.assertFalse(target.stat().st_mode & stat.S_IWRITE)  # Windows reports 0o444
         self.assertEqual(target.read_text(encoding="utf-8"), "original")
         # What this run did not create is left in place as a sign of tampering, not removed.
         folder = next(p for p in self.layout.evidence_dir.iterdir() if p.is_dir())

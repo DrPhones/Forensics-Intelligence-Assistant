@@ -4,9 +4,11 @@
 
 1. Approve creating the private strategy repository. It must be private, and its access is
    checked before it is created.
-2. The local items in `LOCAL_VALIDATION_QUEUE.md`, LV-001 and LV-002 first, then LV-010.
+2. The local items in `LOCAL_VALIDATION_QUEUE.md`, LV-001 and LV-002 first, then LV-010 and
+   LV-011 (Windows: the adapter, junctions, open files, renames, paths, read-only attributes).
 3. Fix the GitHub account billing lock so CI jobs start (KI-010), then the Windows results.
-4. Review ADR-0008 and the iLEAPP adapter.
+4. Review ADR-0008 and the iLEAPP adapter (0.2.0, after two AI reviews; a human review is
+   still needed).
 5. Decide on ADR-0009 (signed custody; an optional, pinned `cryptography` dependency).
 
 ## Publication and CI (approved by the owner on 2026-12-02)
@@ -39,8 +41,9 @@ real device extraction would be needed to test.
 1. ~~Risk remediation plan and ADR-0009.~~ Done: `docs/security/RISK_REMEDIATION_PLAN.md`,
    ADR-0009 proposed. Next from the plan without owner decisions: KI-024 (validate custody event
    structure).
-2. Static review of Windows behaviour (paths, junctions, UNC, long paths, locking), recorded
-   until CI can run.
-3. Independent review of the phase 0.2 changes, then the phase report to the owner.
+2. ~~Static review of Windows behaviour.~~ Done: findings fixed or tracked (KI-014, KI-017,
+   KI-032 to KI-036, LV-011), `TEST_RESULTS.md`.
+3. ~~Independent review of the phase 0.2 changes, then the phase report to the owner.~~ Done:
+   adapter review fixed (0.2.0), phase report sent.
 4. ALEAPP `accounts_de`, only after the owner reviews ADR-0008
    (`docs/architecture/ALEAPP_ADAPTER_PLAN.md`).

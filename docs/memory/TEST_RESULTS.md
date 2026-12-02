@@ -597,3 +597,119 @@ interface but loopback) and `setpriv` to user `nobody`, Linux 6.18, util-linux 2
 | 5 | 63113904000.0 (distantFuture) | `''` (text) | null (`value.missing`, info) |
 
 The result's values, locators, raw values and diagnostics are the ones the stand-in tests assert.
+
+## 2026-12-02 — Independent reviews of phase 0.2 (adapter and Windows)
+
+Two separate read-only review agents (`fia-independent-reviewer`), each given the code and not
+the author's conclusions:
+
+1. **Adapter review** of commit `0eacfaa` (iLEAPP adapter and external tool runtime). Verdict:
+   approve with fixes; 8 findings (1 High, 3 Medium, 4 Low). It reran the suites on a clean
+   export (181 tests, OK on 3.11 and 3.13) and the real pinned iLEAPP as `nobody` under
+   `unshare --net`, reproducing the earlier TEST_RESULTS claims.
+2. **Windows static review** of `fia/` at `0eacfaa`. Verdict: approve with fixes; 1 High,
+   5 Medium, 13 Low. Nothing was run on Windows: every claim is labelled as documented
+   CPython or Windows behaviour, a reading of the CPython source, inferred, or a guess.
+
+These are reviews by AI agents. They do not replace an independent professional human review,
+which is still pending. No external review tool (Codex or another) was available in this
+environment, so none was run and no result from one is claimed.
+
+### Adapter review findings
+
+| ID | Finding | Status |
+|---|---|---|
+| H1 (High) | Workspace cleanup could fail, replace a good result with `engine.exception`, leave iLEAPP's copy of the evidence in `/tmp`, and change permissions outside the workspace: the retry `chmod`ed the failing entry (POSIX needs write on its parent) and followed links. Reproduced with the real pinned iLEAPP run from a read-only checkout, whose `copytree` leaves `_HTML/_elements` read-only | **Fixed.** `remove_tree` opens up only real folders, found by an `lstat` walk that never follows a link; refuses a workspace that has become a link; retries on Windows only. A cleanup failure no longer replaces the result: `tool.workspace_left` (warning, folder name only), status `partial`, results kept. Tests: read-only folders with links to an outside file and folder, linked workspace, cleanup failure. Real run (b) below |
+| M1 (Medium) | After exit, FIA read paths the tool controls, following links, with no type check or size cap: a FIFO as `stdout.txt` or `_lava_data.lava` hung FIA; a link to `/dev/zero` exhausted memory | **Fixed.** stdout and stderr are read through FIA's own handles (`w+b`); tool files are opened `O_NOFOLLOW \| O_NONBLOCK`, checked as regular files with `fstat`, and read up to the limit plus one byte; the output folders and database are `lstat`-checked. Tests: FIFO and `/dev/zero` stdout, FIFO and linked LAVA, FIFO database, linked output folder |
+| M2 (Medium) | A tool that exits normally left its child processes running; one wrote outside the workspace 2 s after `analyze` returned `ok` | **Fixed.** On POSIX the runtime waits with `waitid(WNOWAIT)` and kills the process group after every exit, then reaps. Test: a stand-in that leaves a child behind. Windows: KI-027 updated |
+| M3 (Medium) | 8 guards were untested despite the "mutation-checked" claim: row limit, output budget, LAVA size limit, table name, duplicate entry, BLOB `repr`, `-s`, proxy values | **Fixed.** A test for each; the claim is narrowed (CAPABILITY_MATRIX row 25). All 8 are in the mutation run below |
+| L1 (Low) | A deadline passing while FIA read the output was reported as malformed output; a row shortfall used `tool.failed` | **Fixed.** The stop reason's code, "Stopped while iLEAPP's output was read; no results were kept"; the shortfall uses the new code `tool.partial_output`. Test |
+| L2 (Low) | The recorded output hashes cannot be checked: the files are deleted, and two runs on the same input give different hashes | **Documented**: KI-031, ADR-0008. Real runs (a) and (b) below show it again |
+| L3 (Low) | The locator's `source_path` was FIA's own placement of the input, which reads as the device path | **Fixed.** Removed from the locator; `stats.input_placed_by_fia` records the placement |
+| L4 (Low) | Output values were read whole before being cut | **Fixed.** Values are cut in SQL to a byte window (4 × `max_text_chars` + 4) taken as a BLOB, so a NUL does not end the cut; the output database must be UTF-8; the window is decoded incrementally. Tests: a 1 MB cell arrives as 44 bytes; ASCII, Arabic, CJK, emoji and NUL values at and past the limit; UTF-16 output refused |
+
+### Windows review findings
+
+| ID | Finding | Status |
+|---|---|---|
+| W-H1 (High) | A directory junction passes every "not a link" check (`is_symlink()` is false for it; `is_dir()`, `open()` and `os.replace` follow it; no privilege needed), so `add` and `report` could write into another case | **Fixed.** `storage.is_link` also refuses name-surrogate reparse points (`st_reparse_tag & 0x20000000`; OneDrive placeholders and deduplicated files are not links); `load_case` checks each top-level folder's real path; `report` checks its paths before writing. Tests: real-path refusal with the `lstat` check bypassed, a swap after the case is opened, the reparse-tag table; a real-junction test runs on Windows only (skipped here; LV-011) |
+| W-M1 (Medium) | Workspace removal raising on Windows (launcher child, helper process or antivirus holding a file) loses the result | **Fixed** with H1, plus up to 10 retries 0.2 s apart on `PermissionError` on Windows. KI-027 and KI-030 updated; LV-010 checks it |
+| W-M2 (Medium) | `os.replace` fails while another process holds the target open, which can leave `report.json` and `report.html` out of step | Tracked: KI-032, LV-011 |
+| W-M3 (Medium) | A case-only folder rename is recorded in custody and breaks `report` | Tracked: KI-033, LV-011 |
+| W-M4 (Medium) | SQLite URIs also break for `\\?\` case paths and mapped drives | Tracked: KI-014 widened, LV-011 |
+| W-M5 (Medium) | With `-E`, the tool uses the ANSI code page on Windows, so Arabic names could crash it on Windows only | **Fixed.** The tool runs with `-X utf8`; the stand-in records `utf8_mode` and the test checks it. LV-010 checks Arabic names |
+| W-L1 | A test compared `S_IMODE` with `S_IREAD`; Windows reports 0o444 | **Fixed**: the test checks that no write bit is set |
+| W-L2 | A temporary read failure is recorded as a permanent `integrity.failed` | Tracked: KI-034 |
+| W-L3 | "Source inside the case" compares path text | Tracked: KI-035 |
+| W-L4 | The cleanup retry's `chmod` follows links (reproduced) | **Fixed** with H1 |
+| W-L5 | `os.walk(followlinks=False)` enters junctions on Windows (`tree_size`, `verify`) | **Fixed.** The runtime walks with its own `lstat` walk; `verify` lists a link as an entry and never enters it. Tests: a simulated junction status (runtime) and a linked folder in `results/` (`verify`). The second also closes a Linux gap: before, a link to a folder inside the case was not listed at all |
+| W-L6 | Read-only attributes block writes on Windows | Tracked: KI-036, LV-011 |
+| W-L7 | Python 3.13's `chmod` follows a link swapped in (race) | Tracked: KI-017 |
+| W-L8 | A `.bat`/`.cmd` interpreter is run through `cmd.exe` unescaped | **Fixed**: refused when the tools file is loaded. Test |
+| W-L9 | The scrubbed environment lacks Windows variables (guess) | **Fixed**: `WINDIR`, `COMSPEC`, `PATHEXT` and `PROCESSOR_ARCHITECTURE` are set, and `USERNAME` is `fia-tool`, never the examiner's name. Test. `ProgramData` is not passed; LV-010 shows whether the tool needs more |
+| W-L10 | `verify` exits 2 when the original cannot be checked (reproduced as `nobody`) | **Fixed**: the checks are inside the `try`, so it is the documented warning. Test. An original path recorded on another operating system is still read as written |
+| W-L11 | Tests searched JSON text for a Windows path, which JSON escapes | **Fixed**: they also search the JSON-escaped form |
+| W-L12 | A tools file with a UTF-8 byte-order mark was refused; backslashes in JSON | **Fixed**: read as `utf-8-sig`; ENGINE_PROTOCOL.md explains doubled backslashes or forward slashes. Test |
+| W-L13 | CI: no `.gitattributes` (CRLF checkout), the workflow runs on `main` pushes and pull requests only, 8.3 TEMP names | Recorded, no change: tests read text with newline translation; the draft pull request's events start the workflow, but every job is refused by the account's billing lock (KI-010) |
+| Notes on work in progress | Any reparse point was treated as a link; `remove_tree` still walked with `os.walk` | **Fixed** before commit: the name-surrogate bit, and the runtime's own walk |
+
+The review's "needs a Windows test" items (long paths without `LongPathsEnabled`, the 1 MiB C
+stack, VeraCrypt or folder-mounted volumes, antivirus timing) are not claimed and wait for a
+Windows run.
+
+### Commands and results
+
+Environment: cloud container, Linux x86_64. Command: `python3.11 -B -m unittest discover -s tests`
+from the repository root under `set -o pipefail`, and the same with `python3.13`.
+
+| Run | Result |
+|---|---|
+| Python 3.11.18 (SQLite 3.45.1) | 207 tests, OK (skipped=1: the Windows-only junction test) |
+| Python 3.13.18 (SQLite 3.53.1) | 207 tests, OK (skipped=1) |
+| Python 3.11.18 as `nobody` (copy of the tree) | 207 tests, OK (skipped=1) |
+| Windows | Not run: CI jobs are refused by the billing lock (KI-010); LV-010 and LV-011 |
+
+### Mutation check
+
+Each review defect was put back, one at a time, into a frozen copy of the fixed code, and the
+full suite was run as `nobody` (300 s limit; a timeout counts as caught). 35 mutants, **29
+caught**. The 6 survivors:
+
+| Mutant | Why it survived | Now |
+|---|---|---|
+| No regular-file check on the opened tool file | Not observable on Linux: an unprivileged tool cannot make a device node, and a folder already fails when read, with the same code. It is the guard on Windows, which has no `O_NOFOLLOW` | Survives on Linux; stated here |
+| Manifest size limit removed | The frozen copy predated the direct test (truncated JSON fails anyway) | Caught by `test_a_tool_file_is_read_whole_up_to_its_limit_and_refused_past_it` |
+| Clean-up pre-pass opens up links; links accepted as folders or files; walk enters links | Reached only by a Windows junction: on Linux `lstat` already reports a link as `S_IFLNK` | Caught by `test_a_junction_is_neither_walked_counted_nor_opened_up` (simulated junction status) |
+| `verify` does not list linked folders | No test made a link to a folder | Caught by `test_a_linked_folder_inside_the_case_is_listed_and_fails_verification` |
+
+Follow-up on a complete copy of the current tree (baseline 206 tests, OK): those five, and the
+W-L10 fix put back (checks outside the `try`), were each caught by the test named above or by
+`test_an_original_that_cannot_be_checked_is_a_warning_not_an_abort`. Of 36 mutants, 35 are
+caught by the current tests; the one left cannot be observed on Linux. Three workspaces left by
+mutants that disable clean-up (stand-in data only) were inspected and removed by hand.
+
+### Real runs (adapter 0.2.0, pinned iLEAPP, synthetic data)
+
+iLEAPP `v2026.5.0` at `93393a6`, its own Python 3.11.18 virtual environment, input from
+`fia.synthetic.write_accounts_db`, each run under `unshare --net` (loopback only), through
+`init`, `add`, `analyze --tools`, `report` and `verify`:
+
+- (a) as root, the pinned checkout;
+- (b) as `nobody`, a read-only copy of the checkout: the reviewer's scenario A, which adapter
+  0.1.0 failed with `engine.exception` and 0 artifacts.
+
+| | (a) | (b) |
+|---|---|---|
+| Status | `ok`, only `value.missing` (info) | same |
+| Artifacts | 5 | 5 |
+| Timestamps (row: UTC, raw) | 1: 2023-11-14T22:00:00Z, 1699999200; 2: 2023-11-14T23:00:00Z, 1700002800; 3: null, NULL; 4: null, 0; 5: null, `''` | same |
+| Locator keys | `method`, `output_row`, `output_table`, `parser`, `tool`, `tool_commit`, `tool_version` (no `source_path`) | same |
+| `input_placed_by_fia` | `private/var/mobile/Library/Accounts/Accounts3.sqlite` | same |
+| `verify` | `verified: true` | `verified: true` |
+| `fia-tool-*` left | none | none |
+| LAVA SHA-256 | `98fdb2ed68d851ce115be8e1fcd981d991ebe655f040520f7a55eaa71975f986` | `934a9c66679ea8fe7328dd277b940cb21cc213d1c8fd06ad2c5a42c58ed395df` |
+
+The same input gives a different LAVA hash on each run (KI-031): the hashes identify a run's
+output, nothing more.
+
+Not verified: any Windows behaviour (LV-010, LV-011); real device data (LV-006); a human review.

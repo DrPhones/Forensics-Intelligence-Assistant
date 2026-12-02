@@ -20,6 +20,7 @@ result in `TEST_RESULTS.md` with the date, machine, versions and output.
 | LV-007 | ALEAPP adapter on an authorized test Android extraction | Needs a lab device | 0.2 | Waiting for the adapter |
 | LV-008 | USB device communication | Needs a device on USB | Later | Not started |
 | LV-010 | Pinned iLEAPP on Windows: install, then run the adapter on synthetic data | Native wheels, process stopping (KI-027) and paths differ on Windows; the CI runner cannot start (KI-010) | 0.2 | Waiting |
+| LV-011 | Windows case-store checks from the Windows static review | Junctions, open files, case-only renames, `\\?\` and mapped-drive paths and read-only attributes behave differently on Windows | 0.2 | Waiting |
 | LV-009 | Local models (Ollama) and GPU | Needs local hardware | Later | Not started |
 
 ## LV-001 Environment audit
@@ -112,13 +113,34 @@ python -m fia verify --case-dir C:\fia-lv010\case
 
 `tools.json`: `{"schema": "fia.tools/1", "tools": {"ileapp": {"python":
 "C:\\fia-tools\\venv-ileapp\\Scripts\\python.exe", "script":
-"C:\\fia-tools\\iLEAPP\\ileapp.py"}}}`.
+"C:\\fia-tools\\iLEAPP\\ileapp.py"}}}`. In JSON a single backslash starts an escape (`\t` is a
+tab), so write each one twice as above, or use forward slashes (`C:/fia-tools/...`).
 
 Passing: `pip check` is clean; `analyze` prints `fia.adapter.ileapp.account_data: ok (5
 artifacts, ...)`; `verify` reports `verified: true`; the timestamps match the Linux run in
 `TEST_RESULTS.md`; no `fia-tool-*` folder is left in `%TEMP%`. Also run the adapter tests
 (`python -m unittest discover -s tests -p test_fia_ileapp_adapter.py`) and record which, if any,
-are skipped.
+are skipped. Also on Windows: run the adapter once on a copy of the synthetic database whose
+account names are Arabic (the tool runs with `-X utf8`; check the names come back unchanged).
+With the real interpreter in a copy of the timeout and cancellation tests (`test_timeout`,
+`test_cancellation_stops_the_tool`), note whether `tool.workspace_left` appears or a `fia-tool-*`
+folder stays in `%TEMP%` (KI-027, KI-030).
+
+## LV-011 Windows case-store checks (synthetic data)
+
+From the Windows static review (2026-12-02); each check has a known issue. In PowerShell, with a
+case made by the vertical slice in `AGENTS.md`:
+1. Junctions: `python -B -m unittest discover -s tests -p test_fia_regressions.py -k Junction`.
+   The real-junction test must run, not skip, and pass (W-H1, KI-017).
+2. Open report: open `reports\report.html` in a program that keeps it open, run `report`, then
+   `verify` (KI-032).
+3. Case-only rename: rename `results` to `Results`, run `analyze`, `report` and `verify` (KI-033).
+4. Paths: a case under `\\?\C:\...`, and one on a mapped drive (`net use Y: \\localhost\C$`),
+   each with SQLite evidence through `analyze` (KI-014).
+5. Read-only: `attrib +R` on `custody.jsonl`, run `analyze`, then `verify` (KI-036).
+
+Passing: each step either succeeds with `verify` reporting `verified: true`, or is refused with
+a clear message and leaves the case as it was. Record each outcome in `TEST_RESULTS.md`.
 
 ## LV-008 and LV-009
 

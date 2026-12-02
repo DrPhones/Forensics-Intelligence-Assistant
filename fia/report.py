@@ -91,14 +91,16 @@ def build_report(case_dir) -> dict:
         }
         json_path = layout.reports_dir / "report.json"
         html_path = layout.reports_dir / "report.html"
+        # Checked before anything is written: a link or junction must not redirect the write.
+        json_file, html_file = layout.relative(json_path), layout.relative(html_path)
         json_bytes = write_json_atomic(json_path, report)
         html_bytes = render_html(report).encode("utf-8")
         write_bytes_atomic(html_path, html_bytes)
         custody.append_event(layout.custody_file, "report.generated", case.examiner, {
             "report_id": "report",
-            "json_file": layout.relative(json_path),
+            "json_file": json_file,
             "json_sha256": hashlib.sha256(json_bytes).hexdigest(),
-            "html_file": layout.relative(html_path),
+            "html_file": html_file,
             "html_sha256": hashlib.sha256(html_bytes).hexdigest(),
             "custody_head_at_generation": report["custody"]["head_hash"]})
     return {"json": json_path, "html": html_path}

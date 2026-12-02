@@ -77,3 +77,14 @@
   contained real run (no network, user `nobody`) whose output matched the stand-in. Remaining
   risks: KI-027 (Windows process tree), KI-028 (no operating-system sandbox), KI-029 (pin check
   reads metadata only). ALEAPP assessed and planned only (`docs/architecture/ALEAPP_ADAPTER_PLAN.md`).
+- Two independent AI reviews (adapter; static Windows behaviour), recorded in `TEST_RESULTS.md`.
+  Adapter 0.2.0 and the runtime fix the High findings: a cleanup failure no longer loses the
+  result or follows links (`tool.workspace_left`), and a Windows junction is refused as a link
+  and checked by its real path before `add` or `report` writes. Also fixed: tool-controlled
+  files read without following links or hanging, child processes stopped after a normal exit,
+  values cut in SQL, `-X utf8`, a batch interpreter refused, `verify` warning instead of
+  aborting. Tracked, not fixed: KI-031 to KI-036 (Windows file replacement, case-only renames,
+  read-only attributes, temporary read failures, path-text comparison, run-specific output
+  hashes). 207 tests on Python 3.11 and 3.13 and as `nobody`; of 36 mutations, 35 caught and
+  one not observable on Linux; contained real runs as root and as `nobody` on a read-only
+  checkout both `ok`.
