@@ -68,8 +68,11 @@ the smaller of `Limits.max_seconds` and the manifest's `resources.timeout_second
   stop. `"discard"` makes the runner replace the result with an error carrying that code and no
   artifacts, for engines whose partial output would mislead.
 
-Version 1 engines get the same deadline. The built-in engines do not check it yet: their row,
-node and byte budgets bound them, and a time budget for one SQLite query is KI-003.
+Version 1 engines get the same deadline, and the built-in engines honour it. The SQLite engine
+sets a progress handler that interrupts SQLite every 10,000 steps once `stop_reason()` returns a
+code, and checks it before each row. The plist engine checks it once per node. Both keep what
+they read and report `partial` with a warning. One built-in call that runs long is not
+interrupted: SQLite reading one huge cell (KI-021) or `plistlib.load` parsing the file (KI-025).
 
 ## Version 2 manifest (`EngineManifestV2`)
 

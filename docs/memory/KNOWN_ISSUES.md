@@ -7,14 +7,14 @@ evidence (commit plus test).
 |---|---|---|---|
 | KI-001 | Custody log is hash-chained but unsigned, with no external anchor | Someone with write access can rebuild the chain; truncation that removes only events without files is caught only with `verify --expected-head` | ADR for signing (reviewed library, key management) plus anchoring the head hash outside the case |
 | KI-002 | The owner's development machine (Windows, GPU, WSL, Docker, Ollama) not audited | Hardware and tool assumptions unverified | Owner runs `python scripts/environment_audit.py` and shares the JSON |
-| KI-003 | No time limit on a single SQLite query | A hostile database could make a query slow | `sqlite3` progress handler with a budget, plus a test |
+| KI-003 | ~~No time limit on a single SQLite query~~ **Closed** in SQLite engine 0.1.5: a progress handler interrupts SQLite every 10,000 steps once the run's deadline (`Limits.max_seconds`) has passed or the run was cancelled, and the deadline is also checked before each row; the rows read so far are kept and the result is `partial`. The plist engine 0.2.6 checks it once per node. Not interrupted: one built-in call that runs long, such as SQLite reading one huge cell (KI-021) or `plistlib.load` (KI-025). Tests: `tests/test_fia_time_budget.py` (mutation-checked) | — | — |
 | KI-004 | Claude Code plugins not installed | Planned plugin support not active | Owner runs the install commands in the tooling registry locally |
 | KI-005 | ~~Engine protocol lacks formal input schemas, structured error codes and compatibility info~~ **Closed for new engines** by protocol `fia.engine/2`: versioned input and output schemas, a capability and compatibility manifest, resource, timeout, cancellation and partial-result policies, upstream provenance, validation status and registered diagnostic codes, enforced by the runner. The built-in engines stay on version 1 until they are migrated. Tests: `tests/test_fia_protocol_v2.py` | — | — |
 | KI-006 | CASE/UCO mapping is a design note, not validated | Export may not conform | Build an exporter and validate with CASE tooling |
 | KI-007 | No automated secret scanning in CI | Relies on review | Add a pinned secret-scanning step (owner decision on the tool) |
 | KI-008 | SQLite acquisition copies the main file only; WAL and journal files are noted, not acquired | Recent uncommitted records may be missed | Multi-file acquisition with a parent/child evidence relation |
 | KI-009 | Authorization and examiner identity are self-declared | No proof of authority | Signed authorization records and examiner identity |
-| KI-010 | New code has not run on the Windows CI runner (nothing pushed) | Windows-specific failures possible | Push after owner approval; CI matrix runs Ubuntu and Windows |
+| KI-010 | New code has not run on the Windows CI runner. `claude/fia-public` is pushed and the matrix (Ubuntu and Windows, Python 3.11 and 3.13) is triggered, but GitHub did not start any job: "The job was not started because your account is locked due to a billing issue" (runs 46825089246 and 46827836762, zero steps) | Windows-specific failures possible; Phase Zero is not complete across platforms | The owner resolves the GitHub billing lock; CI then runs on the next push. No re-run is triggered from here |
 | KI-011 | A crashed run leaves `case.lock` behind on purpose | The examiner must review the case and remove the lock by hand | Documented. Optional `unlock` command with a custody event |
 | KI-012 | Work exists only in this ephemeral cloud container until pushed | Risk of loss | Git bundle delivered to the owner; push after approval |
 | KI-013 | Authorization expiry is checked against the local calendar date | Off by one day near midnight across time zones | Decide the policy (UTC vs local) with signed authorization records |
@@ -29,4 +29,24 @@ evidence (commit plus test).
 | KI-022 | A source path that is not valid UTF-8 (possible on Linux) is refused | Such a file must be copied to a UTF-8 path and the original path noted by hand | Record the raw path bytes in a JSON-safe form |
 | KI-023 | `report` and `verify` read a result or report whose hash matches its custody record at its own size (a genuine report combines every result; results from before the single-file limit can exceed it). A file whose hash does not match is refused without being loaded | Someone who can rebuild the custody chain (KI-001) can make them read a very large file; parsing JSON takes several times its size (a 400 MiB report used about 1.6 GB, fourth review) | Signed custody (KI-001), or a streaming parser for results and reports |
 | KI-024 | `verify` and `report` assume custody events have the fields FIA writes | A rebuilt chain (KI-001) with a malformed event, such as a missing `result_sha256` in `report` or a list where an evidence ID belongs, stops the command with exit 2 instead of a failed check (fifth review). `verify` turns a result record without `result_sha256`, or a result file whose fields have the wrong type, into a failed check. A missing or non-text `result_file`, or `details` that is not an object, still stops it (sixth review) | Validate the structure of each custody event when the log is read |
-| KI-025 | Plist memory grows with file size: `plistlib` holds the whole parsed file, and the engine keeps each dictionary's entries and the text of data keys that fit (up to about four characters per byte) | With engine 0.2.5: a 63 MiB plist holding one dictionary of 3.9 million number keys peaked at 894 MiB (`plistlib.load` alone used about 713 MiB). A 61 MiB plist of non-printable data keys peaked at 325 MiB. Both are more than the 0.6 GB measured for the largest result, and both were measured in the seventh review. The file must be under `max_plist_bytes` (64 MiB) | A lower plist size limit, or a streaming parser for binary plists |
+| KI-025 | (Reviewed 2026-12-02, see below.) Plist memory grows with file size: `plistlib` holds the whole parsed file, and the engine keeps each dictionary's entries and the text of data keys that fit (up to about four characters per byte) | With engine 0.2.5: a 63 MiB plist holding one dictionary of 3.9 million number keys peaked at 894 MiB (`plistlib.load` alone used about 713 MiB). A 61 MiB plist of non-printable data keys peaked at 325 MiB. Both are more than the 0.6 GB measured for the largest result, and both were measured in the seventh review. The file must be under `max_plist_bytes` (64 MiB) | A lower plist size limit, or a streaming parser for binary plists |
+| KI-026 | ~~A column named `rowid` hid SQLite's real row id~~ **Closed** in SQLite engine 0.1.5. Found while reviewing slow queries: two rows of a table with a `rowid` column got the same locator and the same artifact ID, and the locator named a row that did not exist. The engine now reads the first of `rowid`, `_rowid_` and `oid` that no column uses, and reports a table without a readable row id (all three hidden, or `WITHOUT ROWID`) as `unsupported`. Tests: `RowidTest` in `tests/test_fia_time_budget.py` | — | — |
+
+## KI-025 review (2026-12-02)
+
+Raising the limit is not a fix and was not done. Facts: the worst measured case is a crafted
+63 MiB plist that peaked at 894 MiB (`plistlib.load` alone about 713 MiB). Realistic shapes are
+far smaller: 20,000 values of 1,000 characters peaked at 31–41 MiB (`scripts/benchmark_engines.py`,
+see `TEST_RESULTS.md`). Engines run one at a time in one process, so peaks do not add up. A 16 GB
+machine has room for the worst case, but nothing caps it, and `plistlib.load` cannot see the
+run's deadline.
+
+| Option | Effect | Cost |
+|---|---|---|
+| Lower `max_plist_bytes` (for example 16 MiB) | Worst case about a quarter | Large legitimate plists become `unsupported`, with no data |
+| Streaming binary plist parser | Memory independent of file size | A new parser of an evidence format: new attack surface and review effort; `plistlib` is the reviewed standard library |
+| Parse in a child process with an operating-system memory and time cap | Bounds memory and time for any engine, `plistlib.load` included | Needs the process runner that the external-tool adapters need anyway (subprocess ADR) |
+
+Recommendation: the third option, built with the adapter process runner in 0.2, so one
+reviewed mechanism caps every engine. Keep the 64 MiB limit until then. LV-005 measures the
+target 16 GB machine.

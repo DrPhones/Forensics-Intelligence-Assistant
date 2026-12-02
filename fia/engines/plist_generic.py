@@ -62,7 +62,7 @@ class GenericPlistEngine:
     manifest = EngineManifest(
         engine_id="fia.plist.generic",
         name="Generic property list",
-        version="0.2.5",
+        version="0.2.6",
         evidence_types=("plist",),
         license="Apache-2.0",
         limitations=(
@@ -115,7 +115,12 @@ class GenericPlistEngine:
     @staticmethod
     def _count_node(context: EngineContext, walk: _Walk) -> None:
         """Every node reached counts against the limit, containers and skipped branches
-        included, so a structure referenced many times (a DAG in a binary plist) stays bounded."""
+        included, so a structure referenced many times (a DAG in a binary plist) stays bounded.
+        The deadline and cancellation are checked here too, once per node."""
+        reason = context.stop_reason()
+        if reason is not None:
+            message = "Time limit reached" if reason == "limit.time" else "Run cancelled"
+            raise _Limit(f"{message}; rest skipped.")
         if walk.remaining <= 0:
             raise _Limit(f"Node limit {context.limits.max_plist_nodes} reached; rest skipped.")
         walk.remaining -= 1

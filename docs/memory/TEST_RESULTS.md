@@ -455,3 +455,67 @@ New checks:
 |---|---|
 | Python 3.11.18 | 128 tests, OK |
 | Python 3.13.18 | 128 tests, OK |
+
+## 2026-12-02 — Engine protocol v2, time budget, scripts benchmark (phase 0.2)
+
+Commits on `claude/fia-public`: `d7c6aa7` (protocol v2) and the commit that adds this section
+(time budget, row id fix, benchmark). Both passed `scripts/public_scope_check.py` before push.
+
+| Run | Result |
+|---|---|
+| Python 3.11.18 (SQLite 3.45.1) | 155 tests, OK |
+| Python 3.13.18 (SQLite 3.53.1) | 155 tests, OK |
+| Windows CI | Not run: GitHub did not start the jobs (account billing lock, KI-010) |
+
+Mutation check (each change made by hand, the relevant test file run, the code restored):
+- Protocol v2: removing each runner rule (ok with a warning, degraded status without a
+  diagnostic, results with unsupported or error, non-`Diagnostic` objects, the discard policy,
+  the smaller timeout, the unsupported-protocol refusal), cancellation precedence, and the
+  validation-status check: 9 of 9 caught. The `Diagnostic` type check first survived, because a
+  plain string fails later anyway; a test with a look-alike object carrying an unregistered code
+  now catches it.
+- Time budget and row id: the progress handler, the per-row check, the interruption mapping, the
+  row id name, the `unsupported` refusal, and the plist per-node check: 6 of 6 caught.
+
+New finding fixed (KI-026): a column named `rowid` hid SQLite's real row id. Reproduced before
+the fix: two rows got locator `rowid: 7` and the same artifact ID.
+
+Not reachable, by design: a `messages` column defined as a generated column is hidden by
+`PRAGMA table_info`, so the engine reports the table `unsupported` and never computes it. A
+computed value is not stored evidence.
+
+### Scripts benchmark
+
+`python scripts/benchmark_engines.py` (defaults: 20,000 rows or plist values of 1,000 characters,
+each engine in a fresh child process, peak resident memory from the operating system). Binary
+plists store one copy of a repeated string, so the plist inputs are small. `partial` means the
+48 MiB output budget ran out first: JSON keeps non-ASCII characters as they are, three or four
+bytes each. A first version measured time with `tracemalloc` on, which made runs up to five
+times slower; it was removed.
+
+| Python | Script | Engine | Input | Status | Values | Time | Peak RSS |
+|---|---|---|---|---|---|---|---|
+| 3.11.18 | ascii | sqlite 0.1.5 | 26.1 MiB | ok | 20,000 | 2.88 s | 74.3 MiB |
+| 3.11.18 | ascii | plist 0.2.6 | 0.3 MiB | ok | 20,000 | 1.30 s | 40.4 MiB |
+| 3.11.18 | latin | sqlite 0.1.5 | 39.2 MiB | partial | 18,408 | 2.79 s | 88.2 MiB |
+| 3.11.18 | latin | plist 0.2.6 | 0.3 MiB | ok | 20,000 | 1.31 s | 40.4 MiB |
+| 3.11.18 | cjk | sqlite 0.1.5 | 78.3 MiB | partial | 11,691 | 1.68 s | 64.4 MiB |
+| 3.11.18 | cjk | plist 0.2.6 | 0.3 MiB | partial | 14,136 | 0.97 s | 35.4 MiB |
+| 3.11.18 | arabic | sqlite 0.1.5 | 39.2 MiB | partial | 15,724 | 2.28 s | 78.7 MiB |
+| 3.11.18 | arabic | plist 0.2.6 | 0.3 MiB | ok | 20,000 | 1.37 s | 40.3 MiB |
+| 3.11.18 | emoji | sqlite 0.1.5 | 78.3 MiB | partial | 9,859 | 1.57 s | 76.6 MiB |
+| 3.11.18 | emoji | plist 0.2.6 | 0.3 MiB | partial | 11,542 | 0.82 s | 33.1 MiB |
+| 3.13.18 | ascii | sqlite 0.1.5 | 26.1 MiB | ok | 20,000 | 1.23 s | 72.6 MiB |
+| 3.13.18 | ascii | plist 0.2.6 | 0.3 MiB | ok | 20,000 | 0.49 s | 38.3 MiB |
+| 3.13.18 | latin | sqlite 0.1.5 | 39.2 MiB | partial | 18,408 | 1.21 s | 86.7 MiB |
+| 3.13.18 | latin | plist 0.2.6 | 0.3 MiB | ok | 20,000 | 0.63 s | 38.3 MiB |
+| 3.13.18 | cjk | sqlite 0.1.5 | 78.3 MiB | partial | 11,691 | 0.81 s | 63.5 MiB |
+| 3.13.18 | cjk | plist 0.2.6 | 0.3 MiB | partial | 14,136 | 0.41 s | 33.7 MiB |
+| 3.13.18 | arabic | sqlite 0.1.5 | 39.2 MiB | partial | 15,724 | 1.12 s | 77.4 MiB |
+| 3.13.18 | arabic | plist 0.2.6 | 0.3 MiB | ok | 20,000 | 0.60 s | 38.3 MiB |
+| 3.13.18 | emoji | sqlite 0.1.5 | 78.3 MiB | partial | 9,859 | 0.72 s | 76.3 MiB |
+| 3.13.18 | emoji | plist 0.2.6 | 0.3 MiB | partial | 11,542 | 0.35 s | 31.5 MiB |
+
+Most engine time goes to measuring each item's stored size exactly (`dataclasses.asdict` and a
+JSON encode per item, profiled with `cProfile`), which the output budget needs. Not measured:
+Windows, and the owner's 16 GB machine (LV-005).

@@ -24,7 +24,7 @@ Acceptance criteria:
 - One iLEAPP module run through the adapter against a synthetic iOS fixture. Its output becomes
   FIA artifacts with provenance that includes the iLEAPP version and commit.
 - Tests: normal, missing tool, tool timeout, malformed tool output, the working copy unchanged.
-- SQLite query time budget (KI-003).
+- ~~SQLite query time budget (KI-003).~~ Done: engine 0.1.5, `tests/test_fia_time_budget.py`.
 
 Stop and ask if: iLEAPP's license or bundled components conflict with the registry rules, or a
 real device extraction would be needed to test.

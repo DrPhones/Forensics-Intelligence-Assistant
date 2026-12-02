@@ -56,3 +56,18 @@
   `tests/test_public_scope.py` define and guard what may be published.
 - `docs/memory/LOCAL_VALIDATION_QUEUE.md` lists the work that needs the owner's machine or a
   real device. Cloud work continues on synthetic data.
+
+## 2026-12-02 — Phase 0.2 Mobile Foundation, first steps
+
+- Engine protocol v2 (`fia.engine/2`): validated manifest, registered diagnostic codes, timeout,
+  cancellation and partial-result policies enforced by the runner. Built-in engines stay on v1;
+  cases written before v2 still report and verify (`d7c6aa7`).
+- Time budget (KI-003 closed): the SQLite engine (0.1.5) interrupts SQLite at the run's
+  deadline and the plist engine (0.2.6) stops its walk; both keep what they read.
+- Found and fixed KI-026: a column named `rowid` hid SQLite's real row id, giving two rows the
+  same locator and artifact ID.
+- `scripts/benchmark_engines.py` measures both engines on ASCII, accented Latin, CJK, Arabic and
+  emoji text. KI-025 reviewed: no limit raised; the recommended fix is the process runner the
+  adapters need.
+- CI is triggered on every push but GitHub does not start the jobs (account billing lock,
+  KI-010). Windows remains untested.

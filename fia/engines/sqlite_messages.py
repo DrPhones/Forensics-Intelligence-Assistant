@@ -21,12 +21,20 @@ TEXT_COLUMNS = ("sender", "recipient", "body", "direction")
 # their full byte length is read alongside to report truncation. TEXT is read as raw bytes
 # (CAST AS BLOB): SQLite's text functions stop at the first NUL character, which would silently
 # drop the rest of the value. Column names are constants, never taken from the evidence.
-SELECT = ("SELECT rowid, " + ", ".join(
+SELECT = ("SELECT {rowid}, " + ", ".join(
     f"typeof({c}), CASE WHEN typeof({c}) IN ('text', 'blob') THEN substr(CAST({c} AS BLOB), 1, "
     f"CASE typeof({c}) WHEN 'text' THEN :text_bytes ELSE :chars END) ELSE {c} END, "
     f"CASE WHEN typeof({c}) IN ('text', 'blob') THEN length(CAST({c} AS BLOB)) END"
-    for c in COLUMNS) + " FROM messages ORDER BY rowid LIMIT :rows")
+    for c in COLUMNS) + " FROM messages ORDER BY {rowid} LIMIT :rows")
+# SQLite's names for the real row id. A column with one of these names hides that name, so the
+# first name no column uses is read; locators and artifact IDs depend on it being the real one.
+ROWID_ALIASES = ("rowid", "_rowid_", "oid")
 CODECS = {"UTF-8": "utf-8", "UTF-16le": "utf-16-le", "UTF-16be": "utf-16-be"}
+# SQLite calls the progress handler every this many virtual-machine steps; it interrupts the
+# statement once the run's deadline has passed or it was cancelled (KI-003). A single built-in
+# call, such as reading one huge cell, is not interrupted until it returns.
+PROGRESS_STEPS = 10_000
+STOP_MESSAGES = {"limit.time": "Time limit reached", "engine.cancelled": "Run cancelled"}
 MAX_BYTES_PER_CHAR = 4  # true for both UTF-8 and UTF-16
 
 
@@ -70,11 +78,35 @@ def _json_value(value: object) -> object:
     return value
 
 
+def _stopped(error: sqlite3.Error, context: EngineContext) -> str | None:
+    """The stop reason if ``error`` is SQLite interrupting a statement for the deadline or a
+    cancellation, else None."""
+    if getattr(error, "sqlite_errorcode", None) != sqlite3.SQLITE_INTERRUPT:
+        return None
+    return context.stop_reason()
+
+
+def _next_row(rows: sqlite3.Cursor, context: EngineContext) -> tuple[tuple | None, str | None]:
+    """The next row (None at the end), or the reason to stop reading: the deadline and
+    cancellation are checked before each row, and SQLite interrupts a statement that runs past
+    them."""
+    reason = context.stop_reason()
+    if reason is not None:
+        return None, reason
+    try:
+        return next(rows, None), None
+    except sqlite3.Error as error:
+        reason = _stopped(error, context)
+        if reason is None:
+            raise
+        return None, reason
+
+
 class SyntheticMessagesEngine:
     manifest = EngineManifest(
         engine_id="fia.sqlite.synthetic_messages",
         name="Synthetic messages (SQLite)",
-        version="0.1.4",
+        version="0.1.5",
         evidence_types=("sqlite",),
         license="Apache-2.0",
         limitations=(
@@ -92,9 +124,15 @@ class SyntheticMessagesEngine:
         except sqlite3.Error as error:
             return EngineOutput("error", warnings=[f"Cannot open database: {str(error)[:200]}"])
         try:
+            connection.set_progress_handler(lambda: context.stop_reason() is not None,
+                                            PROGRESS_STEPS)
             connection.execute("PRAGMA query_only = ON")
             return self._extract(connection, context)
         except sqlite3.Error as error:
+            reason = _stopped(error, context)
+            if reason is not None:
+                return EngineOutput("error", warnings=[
+                    f"{STOP_MESSAGES[reason]} before the 'messages' table was read."])
             return EngineOutput("error", warnings=[
                 f"Database is unreadable or corrupt: {str(error)[:200]}"])
         finally:
@@ -110,6 +148,11 @@ class SyntheticMessagesEngine:
         if missing:
             return EngineOutput("unsupported",
                                 warnings=[f"'messages' table lacks columns: {sorted(missing)}"])
+        alias = self._rowid_alias(connection, columns)
+        if alias is None:
+            return EngineOutput("unsupported", warnings=[
+                "'messages' table has no readable row id (WITHOUT ROWID, or columns named "
+                "rowid, _rowid_ and oid); locators would not be reliable."])
 
         output = EngineOutput("ok")
         limit, chars = context.limits.max_rows, context.limits.max_text_chars
@@ -118,7 +161,15 @@ class SyntheticMessagesEngine:
         codec = CODECS.get(encoding, "utf-8")
         parameters = {"chars": chars, "text_bytes": chars * MAX_BYTES_PER_CHAR, "rows": limit + 1}
         rows_read = 0
-        for row in connection.execute(SELECT, parameters):
+        rows = connection.execute(SELECT.format(rowid=alias), parameters)
+        while True:
+            row, reason = _next_row(rows, context)
+            if reason is not None:
+                output.warnings.append(f"{STOP_MESSAGES[reason]}; only the first {rows_read} "
+                                       "rows were read.")
+                break
+            if row is None:
+                break
             if rows_read == limit:
                 output.warnings.append(f"Row limit reached; only the first {limit} rows were read.")
                 break
@@ -162,6 +213,24 @@ class SyntheticMessagesEngine:
             output.status = "partial"
         output.stats = {"rows_read": rows_read, "text_encoding": encoding}
         return output
+
+    @staticmethod
+    def _rowid_alias(connection: sqlite3.Connection, columns: set[str]) -> str | None:
+        """The first row id name no column hides (column names are case-insensitive), or None
+        if every name is hidden or the table has no row id."""
+        names = {name.lower() for name in columns}
+        alias = next((name for name in ROWID_ALIASES if name not in names), None)
+        if alias is None:
+            return None
+        try:
+            connection.execute(f"SELECT {alias} FROM messages LIMIT 0")  # alias is a constant
+        except sqlite3.OperationalError as error:
+            # "no such column" (a WITHOUT ROWID table) is SQLITE_ERROR; an interruption or
+            # corruption goes on to the caller's handling.
+            if getattr(error, "sqlite_errorcode", None) != sqlite3.SQLITE_ERROR:
+                raise
+            return None
+        return alias
 
     @staticmethod
     def _timestamp(raw: object) -> str | None:

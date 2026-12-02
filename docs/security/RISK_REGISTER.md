@@ -12,5 +12,5 @@ Likelihood and impact use H/M/L. Review this register at every phase gate.
 | R6 | Third-party license conflict (MVT consent clause, GPL components) | M | H | Registry rules: field-of-use licenses excluded; GPL only as isolated processes; legal review before distribution. | Mitigated by policy |
 | R7 | Plugin sends code to a provider | M | M | security-guidance sends diffs to the Anthropic API; context7 receives queries. Never use them in a workspace with real cases. | Mitigated by policy |
 | R8 | Owner's Windows machine differs from the CI environment | M | M | CI runs on windows-latest; owner runs `scripts/environment_audit.py` and reports the result. | Open |
-| R9 | Single SQLite query runs too long on a hostile database | L | M | Add a progress-handler timeout (KI-003). | Open |
+| R9 | Single SQLite query runs too long on a hostile database | L | M | Progress-handler interruption at the run's deadline, and a check before each row (KI-003, `tests/test_fia_time_budget.py`). One long built-in call is not interrupted (KI-021). | Mitigated |
 | R10 | Authorization is self-declared | M | H | Record reference and scope now; signed authorization records later. | Open |
