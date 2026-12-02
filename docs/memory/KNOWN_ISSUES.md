@@ -5,7 +5,7 @@ evidence (commit plus test).
 
 | ID | Issue | Impact | What closes it |
 |---|---|---|---|
-| KI-001 | Custody log is hash-chained but unsigned, with no external anchor | Someone with write access can rebuild the chain; truncation that removes only events without files is caught only with `verify --expected-head` | ADR for signing (reviewed library, key management) plus anchoring the head hash outside the case |
+| KI-001 | Custody log is hash-chained but unsigned, with no external anchor | Someone with write access can rebuild the chain; truncation that removes only events without files is caught only with `verify --expected-head` | ADR-0009 (proposed, awaiting the owner): Ed25519 signatures, signed checkpoints copied outside the case, trusted key list, rotation, offline verification. Plan: `docs/security/RISK_REMEDIATION_PLAN.md` |
 | KI-002 | The owner's development machine (Windows, GPU, WSL, Docker, Ollama) not audited | Hardware and tool assumptions unverified | Owner runs `python scripts/environment_audit.py` and shares the JSON |
 | KI-003 | ~~No time limit on a single SQLite query~~ **Closed** in SQLite engine 0.1.5: a progress handler interrupts SQLite every 10,000 steps once the run's deadline (`Limits.max_seconds`) has passed or the run was cancelled, and the deadline is also checked before each row; the rows read so far are kept and the result is `partial`. The plist engine 0.2.6 checks it once per node. Not interrupted: one built-in call that runs long, such as SQLite reading one huge cell (KI-021) or `plistlib.load` (KI-025). Tests: `tests/test_fia_time_budget.py` (mutation-checked) | — | — |
 | KI-004 | Claude Code plugins not installed | Planned plugin support not active | Owner runs the install commands in the tooling registry locally |
@@ -13,7 +13,7 @@ evidence (commit plus test).
 | KI-006 | CASE/UCO mapping is a design note, not validated | Export may not conform | Build an exporter and validate with CASE tooling |
 | KI-007 | No automated secret scanning in CI | Relies on review | Add a pinned secret-scanning step (owner decision on the tool) |
 | KI-008 | SQLite acquisition copies the main file only; WAL and journal files are noted, not acquired | Recent uncommitted records may be missed | Multi-file acquisition with a parent/child evidence relation |
-| KI-009 | Authorization and examiner identity are self-declared | No proof of authority | Signed authorization records and examiner identity |
+| KI-009 | Authorization and examiner identity are self-declared | No proof of authority | Signed authorization records and examiner identity, built on ADR-0009's key list (remediation plan) |
 | KI-010 | New code has not run on the Windows CI runner. `claude/fia-public` is pushed and the matrix (Ubuntu and Windows, Python 3.11 and 3.13) is triggered, but GitHub did not start any job: "The job was not started because your account is locked due to a billing issue" (runs 46825089246 and 46827836762, zero steps) | Windows-specific failures possible; Phase Zero is not complete across platforms | The owner resolves the GitHub billing lock; CI then runs on the next push. No re-run is triggered from here |
 | KI-011 | A crashed run leaves `case.lock` behind on purpose | The examiner must review the case and remove the lock by hand | Documented. Optional `unlock` command with a custody event |
 | KI-012 | Work exists only in this ephemeral cloud container until pushed | Risk of loss | Git bundle delivered to the owner; push after approval |

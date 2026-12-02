@@ -102,3 +102,28 @@ handling needs `fia-independent-reviewer` plus owner approval.
 | Playwright | Later | UI phase. |
 | PostgreSQL read-only, Figma | Later | When a database or design phase starts. |
 | FIA Registry / Benchmark / Knowledge / Engineering Memory / Model Gateway / Documentation / Research MCP | Planned | Not built. They will be FIA's own local servers, read-only by default. No filesystem- or shell-wide MCP server will be added. |
+
+## Phase 0.2 directive (§06–§08): status
+
+Nothing was installed from the cloud session; it cannot install on the owner's machine. Rows
+above hold the vetting. Items marked "not assessed" have no vetted source yet and are not named
+by repository here until they are checked.
+
+| Directive group | Items | Status |
+|---|---|---|
+| Approved in principle | Superpowers, Claude Code Setup, Code Review, PR Review Toolkit, Pyright LSP, GitHub, Context7 | Vetted above; owner installs (LV-002) |
+| Conditional | Security Guidance | Vetted above. Its `Stop` and commit hooks send diffs to a cloud model: not enabled on repositories holding sensitive IP (the private strategy repository) |
+| Deferred | Rust and TypeScript LSPs, Playwright, Frontend Design, UI/UX Pro Max, Figma | Deferred until their phase |
+| Study | NVIDIA SkillSpector, Vercel Skills, Codex plugin | Vetted above (SkillSpector used for scanning only) |
+| Study | GitHub Spec Kit, Anthropic Skills | Not assessed |
+| Review | Graphify, Loop Engineering | Excluded (owner decision, above) |
+| Review | Ponytail, Taste Skill, Impeccable | Above: Ponytail with conditions; the UI skills excluded for now |
+| Review | Claude Mem, Headroom, Agency Agents | Not assessed |
+| MCP now | GitHub (least privilege), Context7 | Above; Context7 used here for documentation only |
+| MCP later | Playwright, read-only PostgreSQL, Figma | Later |
+| MCP planned | FIA Registry, Benchmark, Knowledge, Engineering Memory, Model Gateway | Not built |
+| Hypothesis (§08) | Property-based testing | Not added. When added: a development and test dependency only, pinned after review; the core suite keeps running without it |
+
+On Windows the owner installs plugins from Claude Code itself (`/plugin install ...` above), and
+MCP tokens go into the Windows credential store or the user's environment variables, never into
+the repository or a chat (LV-002).
