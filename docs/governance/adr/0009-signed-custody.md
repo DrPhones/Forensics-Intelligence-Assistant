@@ -92,9 +92,9 @@ which keys to trust from outside the case:
 - Verification needs only: the case (or an export of it), the trusted key list, the RFC 3161 TSA
   certificates if used, and a verifier. No FIA service and no network.
 - An export package carries the custody log, `custody.sig.jsonl`, checkpoints, the public keys,
-  time-stamp tokens, and `docs/architecture/CUSTODY_SIGNATURE_SPEC.md`, written when this is
-  implemented: an exact description of the signed bytes so a third party can verify with any
-  Ed25519 implementation, not only FIA's.
+  time-stamp tokens, and a custody signature specification (a new architecture document,
+  written when this is implemented): an exact description of the signed bytes so a third party
+  can verify with any Ed25519 implementation, not only FIA's.
 - A short standalone verifier script (Python plus `cryptography`) ships with FIA and is tested
   against the specification's test vectors.
 
