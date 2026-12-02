@@ -84,7 +84,7 @@ are recorded as data and never used to build paths.
 
 | Port | Today | Planned adapters |
 |---|---|---|
-| `Engine` (`fia/engines/base.py`) | Two in-process engines | Subprocess adapters for iLEAPP/ALEAPP (separate venv), each producing FIA artifacts with provenance |
+| `Engine` (`fia/engines/base.py`) | Two in-process engines; one subprocess adapter, iLEAPP `accountData` (`fia/engines/external.py`, ADR-0008) | ALEAPP `accounts_de` (`ALEAPP_ADAPTER_PLAN.md`); more modules per tool after review |
 | Storage (`CaseLayout`, atomic JSON) | Local filesystem | SQLite case index for search; PostgreSQL for the enterprise edition (migration path below) |
 | Authorization | `Authorization.check(type, date)` | Role-based examiner identity and signed authorization records |
 | Custody | Hash-chained JSONL | Signed events (Ed25519 via a reviewed library, after an ADR) and external anchoring |

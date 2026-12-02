@@ -7,8 +7,9 @@ description: Build or change an FIA engine (parser) under the Universal Engine P
 
 **Goal.** Engines that are replaceable, read-only, bounded and fully traceable.
 
-**Scope.** In-process engines in `fia/engines/`. External tools (iLEAPP, ALEAPP) need the adapter
-ADR first (ADR-0006).
+**Scope.** In-process engines in `fia/engines/`. An adapter for an external tool (iLEAPP, ALEAPP)
+follows ADR-0006 and ADR-0008, the "Adapter engines" section of `ENGINE_PROTOCOL.md`, and the
+iLEAPP adapter as its model: a pin, a stand-in for tests, and a contained real run.
 
 **Inputs.** Target format and its documentation. `docs/architecture/ENGINE_PROTOCOL.md`. A
 synthetic fixture plan (`fia-synthetic-evidence`).

@@ -22,7 +22,7 @@ boundary changes (new engine type, network feature, UI, model provider, multi-us
 [TB1] Evidence content ──► FIA parsers        Evidence is hostile input (crafted SQLite/plist, huge files, odd names)
 [TB2] Examiner/CLI     ──► case directory     The examiner is trusted to act, not to be infallible
 [TB3] Case directory   ──► verifier           Files may have been edited outside FIA
-[TB4] Engines          ──► core               Engines are code we review; external tools (0.2) are less trusted
+[TB4] Engines          ──► core               Engines are code we review; external tools run by adapters are less trusted
 [TB5] Dev agents/plugins ──► repository       AI output and plugin text are untrusted until reviewed
 [TB6] Repository       ──► public/CI          Anything committed may be published
 [TB7] FIA              ──► network/models     None in Genesis; any future call is a boundary crossing
@@ -47,12 +47,15 @@ boundary changes (new engine type, network feature, UI, model provider, multi-us
 | T13 | Prompt injection via repository or plugin text | TB5 | Owner rules outrank skills; tool output treated as data; independent review of sensitive changes | Model behaviour cannot be fully guaranteed. |
 | T14 | Misuse of FIA against people without authority | — | Authorization record required; no device-unlock, bypass or covert-collection features; capabilities with misuse potential stay out of the public repository | Open source can be forked; misuse controls are procedural. |
 | T15 | Error messages leak paths or data, or crash the CLI | TB2 | CLI prints a single error line without a traceback, including for unexpected exceptions (exit 2); output that a console cannot encode is escaped instead of crashing; engine exceptions are recorded by type only; SQLite error text is capped; the environment audit keeps a tool's output only when it succeeds and replaces the home path and user name | Error lines include file paths the examiner supplied. |
+| T16 | A malicious, compromised or misbehaving external tool (iLEAPP) corrupts evidence, lies in its output, hangs, floods the disk or uses the network | TB4 | Tool pinned by release and commit and refused otherwise; started only from the examiner's tools file, with an argument list and no shell; Python `-E -s -B`; environment rebuilt with home and temp inside a private workspace and proxies pointed at a closed port; the tool gets a copy, never the working copy, and the working copy is re-hashed after the run; the process group is killed at the deadline or on cancellation; the workspace size is checked about once a second and the tool stopped past the limit; the output is validated against the pinned LAVA schema and the row count FIA computes itself; results from a stopped run are discarded; the workspace is removed (ADR-0008) | No operating-system sandbox: the tool can use the network, unbounded memory and CPU, and write wherever its user may (KI-028), so real evidence is analysed offline or in a network namespace. Windows stops only the tool process (KI-027). The pin check reads metadata, not file hashes (KI-029). A tool that returns plausible wrong values within the schema is not detected; its parser output is the tool's claim, labelled with its provenance. |
 
 ## Agent and engine permissions
 
 | Actor | May | May not |
 |---|---|---|
 | Engine | Read the working copy it is given | Write anywhere, use the network, start processes, read the environment |
+| Adapter engine | Read the working copy; copy it into a private workspace; start its pinned, examiner-configured tool there with a scrubbed environment; read the tool's output | Pass the working copy itself to the tool; use a shell; find tools on `PATH`; keep results from a stopped run |
+| External tool (run by an adapter) | Read its copy of the input; write in the workspace | Nothing else is intended, but only the scrubbed environment, the copy, the size checks and the timeout enforce it (KI-028) |
 | Analysis runner | Write results and custody events in the case | Modify working copies or originals |
 | Verifier | Read the case and originals | Write anything |
 | `fia-forensic-engineer` agent | Edit repository code and tests; run tests on synthetic data | Access real cases; approve its own sensitive changes; push |

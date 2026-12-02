@@ -16,9 +16,10 @@ result in `TEST_RESULTS.md` with the date, machine, versions and output.
 | LV-003 | Full suite and demo on the owner's Windows machine | Real NTFS, antivirus, OneDrive and long-path settings differ from CI runners | 0.2 | Waiting |
 | LV-004 | Offline run | Network can only be cut on a machine the owner controls | 0.2 | Waiting |
 | LV-005 | Memory and time on a 16 GB machine | Budgets must hold on the target hardware | 0.2 | Waiting |
-| LV-006 | iLEAPP adapter on an authorized test iPhone extraction | Needs a lab device and an authorized extraction | 0.2 | Waiting for the adapter |
+| LV-006 | iLEAPP adapter on an authorized test iPhone extraction | Needs a lab device and an authorized extraction | 0.2 | Adapter ready (real run on synthetic data passed in the cloud); waiting for an authorized extraction |
 | LV-007 | ALEAPP adapter on an authorized test Android extraction | Needs a lab device | 0.2 | Waiting for the adapter |
 | LV-008 | USB device communication | Needs a device on USB | Later | Not started |
+| LV-010 | Pinned iLEAPP on Windows: install, then run the adapter on synthetic data | Native wheels, process stopping (KI-027) and paths differ on Windows; the CI runner cannot start (KI-010) | 0.2 | Waiting |
 | LV-009 | Local models (Ollama) and GPU | Needs local hardware | Later | Not started |
 
 ## LV-001 Environment audit
@@ -73,9 +74,51 @@ by an authorized, lawful method. FIA never bypasses a device lock or protection.
 Steps: add the extraction to a new case with its authorization record, run the adapter, then
 `report` and `verify`.
 
+The iLEAPP adapter reads one acquired `Accounts3.sqlite`
+(`private/var/mobile/Library/Accounts/Accounts3.sqlite` in the extraction), not a whole
+extraction archive: acquire that file as the evidence item. Run analysis offline (KI-028).
+
 Passing: the case verifies, the working copy hash is unchanged, and every artifact carries
 iLEAPP or ALEAPP provenance. A sample of results is checked by hand against the device. Real
 data never leaves the owner's machine and is never committed.
+
+## LV-010 Pinned iLEAPP on Windows (synthetic data)
+
+Uses synthetic data only. The paths are examples; any folder outside the repository works.
+
+```powershell
+git clone https://github.com/abrignoni/iLEAPP.git C:\fia-tools\iLEAPP
+git -C C:\fia-tools\iLEAPP checkout --detach v2026.5.0
+git -C C:\fia-tools\iLEAPP rev-parse HEAD
+py -3.11 -m venv C:\fia-tools\venv-ileapp
+C:\fia-tools\venv-ileapp\Scripts\python -m pip install -r C:\fia-tools\iLEAPP\requirements.txt
+C:\fia-tools\venv-ileapp\Scripts\python -m pip check
+```
+
+`rev-parse` must print `93393a62cfa1b21222252631591f6af52a6efaab`. iLEAPP's `requirements.txt`
+picks its bundled Windows wheels by marker; note any package pip builds from source.
+
+Then, from the FIA checkout, with the network disconnected:
+
+```powershell
+New-Item -ItemType Directory -Force C:\fia-lv010 | Out-Null
+python -c "from pathlib import Path; from fia.synthetic import write_accounts_db; write_accounts_db(Path(r'C:\fia-lv010\Accounts3.sqlite'))"
+python -m fia init --case-dir C:\fia-lv010\case --case-id LV010 --title "LV-010" --examiner "<name>" --auth-ref SYNTHETIC --auth-scope sqlite --auth-valid-until 2027-12-31
+python -m fia add --case-dir C:\fia-lv010\case --source C:\fia-lv010\Accounts3.sqlite
+python -m fia analyze --case-dir C:\fia-lv010\case --tools C:\fia-lv010\tools.json
+python -m fia report --case-dir C:\fia-lv010\case
+python -m fia verify --case-dir C:\fia-lv010\case
+```
+
+`tools.json`: `{"schema": "fia.tools/1", "tools": {"ileapp": {"python":
+"C:\\fia-tools\\venv-ileapp\\Scripts\\python.exe", "script":
+"C:\\fia-tools\\iLEAPP\\ileapp.py"}}}`.
+
+Passing: `pip check` is clean; `analyze` prints `fia.adapter.ileapp.account_data: ok (5
+artifacts, ...)`; `verify` reports `verified: true`; the timestamps match the Linux run in
+`TEST_RESULTS.md`; no `fia-tool-*` folder is left in `%TEMP%`. Also run the adapter tests
+(`python -m unittest discover -s tests -p test_fia_ileapp_adapter.py`) and record which, if any,
+are skipped.
 
 ## LV-008 and LV-009
 

@@ -71,3 +71,9 @@
   adapters need.
 - CI is triggered on every push but GitHub does not start the jobs (account billing lock,
   KI-010). Windows remains untested.
+- First adapter: iLEAPP `accountData` (`fia.adapter.ileapp.account_data` 0.1.0) on the pinned
+  release `v2026.5.0` (`93393a6`), with a tool-agnostic runtime (`fia/engines/external.py`,
+  ADR-0008) and `analyze --tools`. 26 tests against a stand-in, 30 of 30 mutations caught, and a
+  contained real run (no network, user `nobody`) whose output matched the stand-in. Remaining
+  risks: KI-027 (Windows process tree), KI-028 (no operating-system sandbox), KI-029 (pin check
+  reads metadata only). ALEAPP assessed and planned only (`docs/architecture/ALEAPP_ADAPTER_PLAN.md`).

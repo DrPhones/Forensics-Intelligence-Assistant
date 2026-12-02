@@ -4,14 +4,16 @@
 
 1. Approve creating the private strategy repository. It must be private, and its access is
    checked before it is created.
-2. The local items in `LOCAL_VALIDATION_QUEUE.md`, LV-001 and LV-002 first.
+2. The local items in `LOCAL_VALIDATION_QUEUE.md`, LV-001 and LV-002 first, then LV-010.
+3. Fix the GitHub account billing lock so CI jobs start (KI-010), then the Windows results.
+4. Review ADR-0008 and the iLEAPP adapter.
 
-## Current task: publication and CI (approved by the owner on 2026-12-02)
+## Publication and CI (approved by the owner on 2026-12-02)
 
-1. Run the check in `docs/governance/PUBLIC_SCOPE.md`, push `claude/fia-public`, and open a
-   draft pull request. Never merge it without the owner.
-2. Linux and Windows CI on Python 3.11 and 3.13. Fix Windows differences without weakening a
-   protection, and record each difference.
+1. Done: `claude/fia-public` is pushed after the public-scope check, with a draft pull request.
+   Never merge it without the owner. Every later push repeats the check.
+2. Linux and Windows CI on Python 3.11 and 3.13: triggered, but GitHub does not start the jobs
+   (KI-010). Fix Windows differences without weakening a protection, and record each one.
 
 ## Next engineering task (approved scope: roadmap 0.2 Mobile Foundation)
 
@@ -20,11 +22,23 @@
 Acceptance criteria:
 - ~~Protocol v2 adds input schemas, structured error codes and compatibility information
   (KI-005), with v1 engines still passing.~~ Done: `fia.engine/2`, `tests/test_fia_protocol_v2.py`.
-- An ADR for subprocess adapters (timeout, separate venv, read-only copy, output parsing).
-- One iLEAPP module run through the adapter against a synthetic iOS fixture. Its output becomes
-  FIA artifacts with provenance that includes the iLEAPP version and commit.
-- Tests: normal, missing tool, tool timeout, malformed tool output, the working copy unchanged.
+- ~~An ADR for subprocess adapters.~~ Done: ADR-0008.
+- ~~One iLEAPP module run through the adapter against a synthetic iOS fixture, with provenance
+  that includes the iLEAPP version and commit.~~ Done: `accountData`, real run recorded in
+  `TEST_RESULTS.md`.
+- ~~Tests: normal, missing tool, tool timeout, malformed tool output, the working copy
+  unchanged.~~ Done: the directive's eleven cases and more, mutation-checked.
 - ~~SQLite query time budget (KI-003).~~ Done: engine 0.1.5, `tests/test_fia_time_budget.py`.
 
 Stop and ask if: iLEAPP's license or bundled components conflict with the registry rules, or a
 real device extraction would be needed to test.
+
+## Then (Phase 0.2 directive, in order)
+
+1. Risk remediation plan for the listed KIs, with ADR-0009 on signing custody events, external
+   trust anchors, signed checkpoints, key management and rotation, and offline verification.
+2. Static review of Windows behaviour (paths, junctions, UNC, long paths, locking), recorded
+   until CI can run.
+3. Independent review of the phase 0.2 changes, then the phase report to the owner.
+4. ALEAPP `accounts_de`, only after the owner reviews ADR-0008
+   (`docs/architecture/ALEAPP_ADAPTER_PLAN.md`).

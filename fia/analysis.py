@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import time
+from collections.abc import Mapping
 from dataclasses import asdict
 from datetime import date
 
@@ -12,6 +13,7 @@ from .case import load_case, verified_case
 from .engines import engines_for
 from .engines.base import (PROTOCOL_V2, RESULT_SCHEMAS, Diagnostic, Engine, EngineContext,
                            Limits)
+from .engines.external import ToolInstall
 from .evidence import check_working_copy, load_registry
 from .model import ENGINE_STATUSES, EngineOutput, FIAError, utc_now
 from .storage import JSON_LIMIT, CaseLayout, CaseLock, encode_json, write_bytes_atomic
@@ -104,7 +106,11 @@ def _timeout(engine: Engine, limits: Limits) -> float:
     return limits.max_seconds
 
 
-def analyze_case(case_dir, today: date | None = None, limits: Limits = Limits()) -> list[dict]:
+def analyze_case(case_dir, today: date | None = None, limits: Limits = Limits(),
+                 tools: Mapping[str, ToolInstall] | None = None) -> list[dict]:
+    """Run every registered engine on every evidence item. An adapter runs only when the tool
+    it needs is in ``tools`` (the examiner's --tools file)."""
+    tools = dict(tools or {})
     layout, _ = load_case(case_dir)
     summaries = []
     with CaseLock(layout):
@@ -116,13 +122,16 @@ def analyze_case(case_dir, today: date | None = None, limits: Limits = Limits())
             case.authorization.check(item["type"], today or date.today())
         for item in items:
             for engine in engines_for(item["type"]):
+                if getattr(engine, "tool", None) is not None and engine.tool not in tools:
+                    continue
                 engine_id = engine.manifest.engine_id
                 path = result_path(layout, item["evidence_id"], engine_id)
                 relative = layout.relative(path)
                 check_working_copy(layout, item, case.examiner, "before " + engine_id)
                 context = EngineContext(item["evidence_id"], item["original"]["sha256"],
                                         layout.resolve(item["working_copy"]), limits,
-                                        deadline=time.monotonic() + _timeout(engine, limits))
+                                        deadline=time.monotonic() + _timeout(engine, limits),
+                                        tools=tools)
                 schema = RESULT_SCHEMAS.get(engine.manifest.protocol, RESULT_SCHEMAS[PROTOCOL_V2])
                 header = {"schema": schema, "evidence_id": item["evidence_id"],
                           "evidence_sha256": item["original"]["sha256"],

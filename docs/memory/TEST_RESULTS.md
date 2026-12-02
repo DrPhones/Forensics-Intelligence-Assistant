@@ -519,3 +519,81 @@ times slower; it was removed.
 Most engine time goes to measuring each item's stored size exactly (`dataclasses.asdict` and a
 JSON encode per item, profiled with `cProfile`), which the output budget needs. Not measured:
 Windows, and the owner's 16 GB machine (LV-005).
+
+## 2026-12-02 — iLEAPP `accountData` adapter (phase 0.2)
+
+New: `fia/engines/external.py` (runtime), `fia/engines/ileapp_accounts.py` (adapter 0.1.0),
+`analyze --tools`, ADR-0008. Tests: `tests/test_fia_ileapp_adapter.py` against a stand-in
+(`tests/fake_ileapp.py`) that mirrors the pinned release's command line, LAVA layout, column
+types and value conversion.
+
+| Run | Result |
+|---|---|
+| Python 3.11.18 (SQLite 3.45.1) | 181 tests, OK (26 adapter tests) |
+| Python 3.13.18 (SQLite 3.53.1) | 181 tests, OK |
+| Windows | Not run: CI jobs do not start (KI-010); LV-010 covers it locally |
+
+The eleven cases the directive requires, by test:
+
+| Case | Test (`test_fia_ileapp_adapter.py`) | Result code |
+|---|---|---|
+| Successful analysis | `test_successful_analysis_maps_every_row_with_provenance` | `ok`, 5 artifacts, `report` and `verify` pass |
+| Missing engine | `test_missing_engine`, `test_an_unconfigured_adapter_does_not_run` | `tool.missing`; no result when not configured |
+| Missing dependency | `test_missing_dependency` | `tool.missing_dependency` |
+| Timeout | `test_timeout`, `test_timeout_stops_every_process_the_tool_started` | `tool.timeout`; child process also killed (POSIX) |
+| Malformed output | `test_malformed_output`, `test_a_parser_the_tool_did_not_complete_is_not_trusted` | `tool.malformed_output` |
+| Empty output | `test_empty_output` | `tool.empty_output` |
+| Partial output | `test_partial_output` | `partial` with a `tool.failed` warning, 4 of 5 rows |
+| Unsupported input | `test_a_database_that_is_not_accounts3_is_not_given_to_the_tool` | `input.unsupported`; tool never started |
+| Invalid schema | `test_invalid_schema` (old LAVA version, manifest columns, database columns), `test_more_rows_than_the_input_has` | `tool.malformed_output` |
+| Excessive output | `test_excessive_output`, `test_a_tool_that_keeps_writing_is_stopped_before_it_finishes` | `tool.excessive_output`, after exit and while running |
+| Evidence integrity | `test_a_tool_that_changes_its_copy_leaves_the_evidence_intact`, `test_the_tool_runs_isolated_on_a_copy` | `ok`; `verify` passes; working copy path never given to the tool |
+
+Also tested: version and commit pin (`tool.version_mismatch`, tool never started), parser error
+reported by the tool, cancellation (`engine.cancelled`), long values cut (`limit.text`), a tool
+report within the allowance accepted, the tools file's validation, and `git_head` on detached,
+branch, packed and escaping refs.
+
+Mutation check (each guard broken in turn, the adapter tests run, the code restored and compared
+byte for byte): first run 24 of 29 caught. The five survivors were weak tests, not dead code:
+the in-run stop's message (the code was the same through the generic branch), an incomplete
+parser status, Core Data 0, a ref escape test that never reached the check (no `refs` folder),
+and a tools-file key test refused by a different check. After strengthening the tests, those
+five and a new one (removing the report allowance) were all caught: 30 of 30.
+
+Found and fixed while building it:
+- The runtime first checked output size only after the tool exited, so a tool could write
+  without limit while running. The workspace is now checked about once a second.
+- The real release writes about 10 MB of its own report besides LAVA, which a small
+  `max_output_bytes` would have refused. A measured 32 MiB allowance was added.
+- The stand-in's output table was untyped; the real one types the datetime column `INTEGER`
+  and the rest `TEXT`. The stand-in now matches.
+
+### Real run of the pinned release (synthetic data)
+
+iLEAPP `v2026.5.0` at `93393a62cfa1b21222252631591f6af52a6efaab`, in its own Python 3.11.18
+virtual environment (`pip check` clean). Input: `fia.synthetic.write_accounts_db` (5 accounts:
+two dated, NULL, Core Data 0, `NSDate.distantFuture`), SHA-256
+`a3980ea4f6d72afc20ff291c69cc54e564d7ec8591ecf472fb4c7edaadcf9410` (made with SQLite 3.45.1;
+the bytes depend on the SQLite version). Containment for both runs: `unshare --net` (no network
+interface but loopback) and `setpriv` to user `nobody`, Linux 6.18, util-linux 2.39.3.
+
+1. iLEAPP alone, with the adapter's command line, to read its output directly: exit 0, empty
+   stderr; the input copy's hash unchanged; nothing written to the home or temp folders or to
+   the iLEAPP checkout; output folder 9,975,334 bytes (LAVA plus HTML, TSV and timeline reports).
+   LAVA: `lava_schema_version` 2, `accountData` status `Complete`, table `accountdata`, the
+   pinned column map, `source_path` `private/var/mobile/Library/Accounts/Accounts3.sqlite`.
+   Schema: `"timestamp" INTEGER`, the other five columns `TEXT`.
+2. FIA end to end (`init`, `add`, `analyze --tools`, `report`, `verify`): analyze 4.3 s wall;
+   `fia.adapter.ileapp.account_data: ok (5 artifacts)`; `verify`: `verified: true`, all 11
+   checks pass; no `fia-tool-*` workspace left.
+
+| Row | ZDATE (Core Data) | Stored by iLEAPP | FIA `timestamp_utc` |
+|---|---|---|---|
+| 1 | 721692000.0 | 1699999200 (integer) | 2023-11-14T22:00:00Z |
+| 2 | 721695600.5 | 1700002800 (integer, truncated) | 2023-11-14T23:00:00Z |
+| 3 | NULL | NULL | null (`value.missing`, info) |
+| 4 | 0.0 | 0 (passed through unconverted) | null (`value.missing`, info) |
+| 5 | 63113904000.0 (distantFuture) | `''` (text) | null (`value.missing`, info) |
+
+The result's values, locators, raw values and diagnostics are the ones the stand-in tests assert.

@@ -15,13 +15,17 @@ import math
 import re
 import threading
 import time
-from dataclasses import asdict, dataclass, fields
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from ..model import Artifact, EngineOutput, FIAError, TimelineEvent
 from ..storage import encode_json
+
+if TYPE_CHECKING:
+    from .external import ToolInstall
 
 ENGINE_ID = re.compile(r"[a-z0-9]+(\.[a-z0-9_]+)+")
 SCHEMA_ID = re.compile(r"fia\.[a-z0-9.-]+/[1-9][0-9]*")
@@ -58,6 +62,7 @@ DIAGNOSTIC_CODES: dict[str, str] = {
     "engine.unsupported_protocol": "The engine declares a protocol this runner does not support.",
     "engine.cancelled": "The run was cancelled; results so far were kept or discarded by policy.",
     "tool.missing": "The external tool is not installed or not configured.",
+    "tool.version_mismatch": "The configured tool is not the version or commit the adapter is pinned to.",
     "tool.missing_dependency": "The external tool could not start: a dependency is missing.",
     "tool.timeout": "The external tool did not finish in time and was stopped.",
     "tool.failed": "The external tool exited with an error.",
@@ -230,6 +235,8 @@ class EngineContext:
     # it. Both are optional so that callers written for v1 keep working.
     deadline: float | None = None
     cancel: threading.Event | None = None
+    # External tools the examiner configured (--tools), by name. Adapters only.
+    tools: Mapping[str, ToolInstall] = field(default_factory=dict)
 
     def stop_reason(self) -> str | None:
         """The diagnostic code for why the run must stop now, or None to go on."""

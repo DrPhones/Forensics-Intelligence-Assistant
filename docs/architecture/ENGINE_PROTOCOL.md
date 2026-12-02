@@ -63,7 +63,9 @@ the smaller of `Limits.max_seconds` and the manifest's `resources.timeout_second
   (rows, nodes) and stops when it returns a code, reporting that code as a `warning` diagnostic
   and status `partial`. The runner cannot interrupt Python code that does not check.
 - `cancellation: "process-kill"`: for adapters that run an external tool. The adapter starts the
-  tool as a child process and kills it when the deadline passes (`tool.timeout`).
+  tool as a child process and kills it when the deadline passes (`tool.timeout`), when the run
+  is cancelled (`engine.cancelled`) or when its workspace grows past the output limit
+  (`tool.excessive_output`).
 - `partial_results: "keep"` keeps what was gathered before a `limit.time` or `engine.cancelled`
   stop. `"discard"` makes the runner replace the result with an error carrying that code and no
   artifacts, for engines whose partial output would mislead.
@@ -116,7 +118,7 @@ diagnostic into `warnings` as `"code: message"`, so reports written for version 
 | Limits | `limit.rows`, `limit.text`, `limit.nodes`, `limit.depth`, `limit.output`, `limit.time` |
 | Values | `value.missing`, `value.undecodable`, `value.invalid` |
 | Engine (set by the runner) | `engine.exception`, `engine.invalid_output`, `engine.output_too_large`, `engine.unsupported_protocol`, `engine.cancelled` |
-| External tool (adapters) | `tool.missing`, `tool.missing_dependency`, `tool.timeout`, `tool.failed`, `tool.malformed_output`, `tool.empty_output`, `tool.excessive_output` |
+| External tool (adapters) | `tool.missing`, `tool.version_mismatch`, `tool.missing_dependency`, `tool.timeout`, `tool.failed`, `tool.malformed_output`, `tool.empty_output`, `tool.excessive_output` |
 
 Adding a code is a protocol change: add it to `DIAGNOSTIC_CODES` with its meaning and to this
 table, in the same commit.
@@ -154,7 +156,9 @@ before 0.2 do not have them.
 1. **Read-only.** Open the working copy read-only (SQLite: `mode=ro&immutable=1`,
    `PRAGMA query_only`). The runner re-hashes the working copy before and after every engine and
    stops the analysis if it changed.
-2. **No side effects.** No writes, network, subprocesses or environment reads.
+2. **No side effects.** No writes, network, subprocesses or environment reads. Adapter engines
+   (below) are the one exception: they start their configured tool, with the runtime in
+   `fia/engines/external.py`, and write only inside a private workspace they remove.
 3. **Bounded.** Respect `Limits`. Report truncation as a warning and `partial` (in version 2,
    as a `limit.*` diagnostic).
    `max_plist_nodes` counts every node visited, containers included. A structure referenced from
@@ -208,11 +212,29 @@ tests (normal, corrupt, unsupported, limits, read-only), then the engine, then r
 `fia/engines/__init__.py`. A new engine uses version 2 and checks `context.stop_reason()`
 between units of work. An independent review is required before merge.
 
-## External engines (roadmap 0.2)
+## Adapter engines (external tools)
 
-External tools (iLEAPP, ALEAPP) will be wrapped by adapter engines that run the tool as a
-subprocess in its own environment, on a copy of the working copy, with a timeout. The adapters
-convert the tool's output into FIA artifacts and record the tool's name, version, commit and
-license in `upstream`. They use version 2 with `cancellation: "process-kill"` and report tool
-failures with the `tool.*` codes. The subprocess is the only exception to "no subprocesses". It is confined to adapter
-engines and needs its own ADR.
+An adapter runs a pinned third-party tool and turns its output into FIA artifacts (ADR-0006,
+runtime decisions in ADR-0008). The first is `fia.adapter.ileapp.account_data`
+(`fia/engines/ileapp_accounts.py`). An adapter:
+
+- has a `tool` attribute naming the tool it needs. `analyze` runs it only when that tool is in the
+  examiner's tools file (`analyze --tools FILE`, schema `fia.tools/1`: absolute `python` and
+  `script` paths per tool, nothing else). Without it the adapter does not run and writes no
+  result. The tools reach the engine as `EngineContext.tools`.
+- uses version 2 with `cancellation: "process-kill"` and `partial_results: "discard"`, and records
+  the tool's name, version, commit, URL and license in `upstream`.
+- checks the input itself, read-only, before starting anything (`input.unsupported` for input the
+  tool's parser cannot read), and checks the installed tool against its pin
+  (`tool.missing`, `tool.version_mismatch`) before starting it.
+- runs the tool with `run_tool`: an argument list, never a shell; the tool's own environment; a
+  scrubbed environment whose home and temporary folders are in the workspace; a copy of the
+  working copy; stopped on deadline, cancellation or excessive output.
+- validates the tool's output against the pinned schema and reports every failure with a `tool.*`
+  code. The exit code is not trusted alone.
+- names the tool's output in the locator (`tool`, `tool_version`, `tool_commit`, `parser`,
+  `method: "external-tool"`, the output table and row, and the tool's source path).
+
+Tests run the adapter against a stand-in that mirrors the pinned release. The real release is
+run on synthetic data whenever the pin changes, and its output is compared with the stand-in
+(`docs/memory/TEST_RESULTS.md`).

@@ -29,6 +29,9 @@ def report_json(case_dir) -> dict:
     return json.loads(build_report(case_dir)["json"].read_text(encoding="utf-8"))
 
 
+# FIA's own engines; adapters (engines with a 'tool') run only when their tool is configured.
+OWN_ENGINES = [engine for engine in REGISTRY if getattr(engine, "tool", None) is None]
+
 RESOURCES = ResourcePolicy(limits_used=("max_rows", "max_seconds"), timeout_seconds=60,
                            cancellation="cooperative", partial_results="keep")
 
@@ -238,11 +241,11 @@ class V1CompatibilityTest(CaseTestCase):
         analyze_case(self.case_dir, today=TODAY)
         self.layout = CaseLayout(self.case_dir.resolve())
 
-    def test_built_in_engines_stay_on_v1_with_schema_1_results(self) -> None:
-        for engine in REGISTRY:
+    def test_own_engines_stay_on_v1_and_unconfigured_adapters_do_not_run(self) -> None:
+        for engine in OWN_ENGINES:
             self.assertEqual(engine.manifest.protocol, PROTOCOL_V1)
         paths = sorted(self.layout.results_dir.rglob("*.json"))
-        self.assertEqual(len(paths), len(REGISTRY))
+        self.assertEqual(len(paths), len(OWN_ENGINES))  # no adapter runs without --tools
         for path in paths:
             result = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual(result["schema"], "fia.engine-result/1")
@@ -267,6 +270,6 @@ class V1CompatibilityTest(CaseTestCase):
             encoding="utf-8")
         report = report_json(self.case_dir)
         self.assertEqual([run["diagnostics"] for run in report["engine_runs"]],
-                         [[]] * len(REGISTRY))
+                         [[]] * len(OWN_ENGINES))
         verification = verify_case(self.case_dir)
         self.assertTrue(verification["verified"], verification["checks"])

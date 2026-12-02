@@ -35,6 +35,46 @@ PLIST = {
 }
 
 
+# iOS Accounts3.sqlite, reduced to the tables and columns iLEAPP's accountData parser reads.
+# ZDATE is Core Data time (seconds since 2001-01-01 UTC). Addresses use the reserved example.com.
+ACCOUNT_TYPES = [(1, "Synthetic Mail", "com.example.synthetic.mail"),
+                 (2, "Synthetic Cloud", "com.example.synthetic.cloud")]
+ACCOUNTS = [
+    (1, 1, 721_692_000.0, "synthetic.user1@example.com", "Synthetic mail account", "SYN-0001",
+     "com.example.synthetic.app"),
+    (2, 2, 721_695_600.5, "synthetic.user2@example.com", "Synthetic cloud account", "SYN-0002",
+     None),
+    (3, 1, None, "synthetic.user3@example.com", "Account with no date", "SYN-0003", None),
+    # Core Data 0 and NSDate.distantFuture: iLEAPP passes 0 through unconverted and turns the
+    # distant past and future into an empty value.
+    (4, 2, 0.0, "synthetic.user4@example.com", "Account dated zero", "SYN-0004", None),
+    (5, 2, 63_113_904_000.0, "synthetic.user5@example.com", "Account dated distantFuture",
+     "SYN-0005", None),
+]
+
+
+def write_accounts_db(path: Path, types: list[tuple] = ACCOUNT_TYPES,
+                      accounts: list[tuple] = ACCOUNTS) -> Path:
+    if path.exists():
+        raise FileExistsError(path)
+    connection = sqlite3.connect(path)
+    try:
+        with connection:
+            connection.execute("PRAGMA journal_mode = DELETE")
+            connection.execute("CREATE TABLE fia_synthetic (notice TEXT NOT NULL)")
+            connection.execute("INSERT INTO fia_synthetic VALUES (?)", (NOTICE,))
+            connection.execute("CREATE TABLE ZACCOUNTTYPE (Z_PK INTEGER PRIMARY KEY, "
+                               "ZACCOUNTTYPEDESCRIPTION TEXT, ZIDENTIFIER TEXT)")
+            connection.execute("CREATE TABLE ZACCOUNT (Z_PK INTEGER PRIMARY KEY, ZACCOUNTTYPE "
+                               "INTEGER, ZDATE TIMESTAMP, ZUSERNAME TEXT, ZACCOUNTDESCRIPTION "
+                               "TEXT, ZIDENTIFIER TEXT, ZOWNINGBUNDLEID TEXT)")
+            connection.executemany("INSERT INTO ZACCOUNTTYPE VALUES (?, ?, ?)", types)
+            connection.executemany("INSERT INTO ZACCOUNT VALUES (?, ?, ?, ?, ?, ?, ?)", accounts)
+    finally:
+        connection.close()
+    return path
+
+
 def write_messages_db(path: Path, rows: list[tuple] = MESSAGES) -> Path:
     if path.exists():
         raise FileExistsError(path)

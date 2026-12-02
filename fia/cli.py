@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .analysis import analyze_case
 from .case import init_case
+from .engines.external import load_tools
 from .evidence import add_evidence
 from .model import Authorization, FIAError
 from .report import build_report
@@ -37,6 +38,10 @@ def build_parser() -> argparse.ArgumentParser:
                        ("report", "write reports/report.json and report.html")):
         sub = commands.add_parser(name, help=text)
         sub.add_argument("--case-dir", type=Path, required=True)
+        if name == "analyze":
+            sub.add_argument("--tools", type=Path, metavar="FILE",
+                             help="JSON file naming the external tools adapters may run "
+                                  "(schema fia.tools/1); without it no adapter runs")
 
     verify = commands.add_parser("verify", help="read-only verification of the whole case")
     verify.add_argument("--case-dir", type=Path, required=True)
@@ -75,7 +80,8 @@ def main(argv: list[str] | None = None) -> int:
             for note in entry["notes"]:
                 print(f"Note: {note}")
         elif args.command == "analyze":
-            summaries = analyze_case(args.case_dir)
+            tools = load_tools(args.tools) if args.tools else None
+            summaries = analyze_case(args.case_dir, tools=tools)
             for item in summaries:
                 print(f"{item['evidence_id']} {item['engine_id']}: {item['status']} "
                       f"({item['artifacts']} artifacts, {item['warnings']} warnings)")
