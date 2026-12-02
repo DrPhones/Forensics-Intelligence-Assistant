@@ -68,7 +68,10 @@ DIAGNOSTIC_CODES: dict[str, str] = {
     "tool.failed": "The external tool exited with an error.",
     "tool.malformed_output": "The external tool's output did not match the expected schema.",
     "tool.empty_output": "The external tool produced no results for this input.",
+    "tool.partial_output": "The external tool returned fewer results than the input holds.",
     "tool.excessive_output": "The external tool produced more output than the limit allows.",
+    "tool.workspace_left": "The adapter could not remove its private workspace, which holds a "
+                           "copy of the evidence.",
 }
 
 

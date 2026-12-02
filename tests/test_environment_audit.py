@@ -25,8 +25,9 @@ class EnvironmentAuditTest(unittest.TestCase):
         self.assertIn("git", report["tools"])
         self.assertNotIn(canary, completed.stdout)
         home = str(Path.home())
-        if len(home) > 3:
-            self.assertNotIn(home, completed.stdout)
+        if len(home) > 3:  # as text and as JSON writes it (a Windows path's \ is escaped)
+            for form in (home, json.dumps(home)[1:-1]):
+                self.assertNotIn(form, completed.stdout)
 
     @unittest.skipIf(os.name == "nt", "fake tools are POSIX shell scripts")
     def test_tool_output_is_redacted_and_failing_tools_keep_no_text(self) -> None:
@@ -48,8 +49,9 @@ class EnvironmentAuditTest(unittest.TestCase):
         self.assertEqual(tools["git"]["version"], "git version 9.9.9 <home>/tools")
         self.assertEqual(tools["docker"], {"present": True, "exit_code": 3})
         self.assertNotIn(canary, completed.stdout)
-        if len(home) > 3:
-            self.assertNotIn(home, completed.stdout)
+        if len(home) > 3:  # as text and as JSON writes it (a Windows path's \ is escaped)
+            for form in (home, json.dumps(home)[1:-1]):
+                self.assertNotIn(form, completed.stdout)
 
     @unittest.skipIf(os.name == "nt", "fake tools are POSIX shell scripts")
     def test_tools_in_the_current_directory_are_not_run(self) -> None:

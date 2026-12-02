@@ -118,7 +118,7 @@ diagnostic into `warnings` as `"code: message"`, so reports written for version 
 | Limits | `limit.rows`, `limit.text`, `limit.nodes`, `limit.depth`, `limit.output`, `limit.time` |
 | Values | `value.missing`, `value.undecodable`, `value.invalid` |
 | Engine (set by the runner) | `engine.exception`, `engine.invalid_output`, `engine.output_too_large`, `engine.unsupported_protocol`, `engine.cancelled` |
-| External tool (adapters) | `tool.missing`, `tool.version_mismatch`, `tool.missing_dependency`, `tool.timeout`, `tool.failed`, `tool.malformed_output`, `tool.empty_output`, `tool.excessive_output` |
+| External tool (adapters) | `tool.missing`, `tool.version_mismatch`, `tool.missing_dependency`, `tool.timeout`, `tool.failed`, `tool.malformed_output`, `tool.empty_output`, `tool.partial_output`, `tool.excessive_output`, `tool.workspace_left` |
 
 Adding a code is a protocol change: add it to `DIAGNOSTIC_CODES` with its meaning and to this
 table, in the same commit.
@@ -158,7 +158,9 @@ before 0.2 do not have them.
    stops the analysis if it changed.
 2. **No side effects.** No writes, network, subprocesses or environment reads. Adapter engines
    (below) are the one exception: they start their configured tool, with the runtime in
-   `fia/engines/external.py`, and write only inside a private workspace they remove.
+   `fia/engines/external.py`, and write only inside a private workspace they remove. A
+   workspace they cannot remove is reported as `tool.workspace_left`, never as an exception
+   that would replace the result.
 3. **Bounded.** Respect `Limits`. Report truncation as a warning and `partial` (in version 2,
    as a `limit.*` diagnostic).
    `max_plist_nodes` counts every node visited, containers included. A structure referenced from
@@ -220,8 +222,11 @@ runtime decisions in ADR-0008). The first is `fia.adapter.ileapp.account_data`
 
 - has a `tool` attribute naming the tool it needs. `analyze` runs it only when that tool is in the
   examiner's tools file (`analyze --tools FILE`, schema `fia.tools/1`: absolute `python` and
-  `script` paths per tool, nothing else). Without it the adapter does not run and writes no
-  result. The tools reach the engine as `EngineContext.tools`.
+  `script` paths per tool, nothing else; UTF-8, with or without a byte-order mark; `python` must
+  be a program, not a `.bat` or `.cmd` file). In JSON a backslash starts an escape (`\t` is a
+  tab), so Windows paths need each backslash doubled or forward slashes (`C:/fia-tools/...`).
+  Without that entry the adapter does not run and writes no result. The tools reach the engine as
+  `EngineContext.tools`.
 - uses version 2 with `cancellation: "process-kill"` and `partial_results: "discard"`, and records
   the tool's name, version, commit, URL and license in `upstream`.
 - checks the input itself, read-only, before starting anything (`input.unsupported` for input the

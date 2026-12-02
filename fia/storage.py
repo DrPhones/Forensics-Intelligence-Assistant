@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -70,6 +71,26 @@ class CaseLayout:
     def resolve(self, relative: str) -> Path:
         """Turn a stored relative path back into a path inside the case."""
         return self._checked(self.root.resolve() / relative, repr(relative))
+
+
+# Windows IsReparseTagNameSurrogate: the reparse points that name another file or folder
+# (symbolic links and junctions), not those that store data (OneDrive placeholders, dedup).
+NAME_SURROGATE = 0x20000000
+
+
+def is_link_status(info: os.stat_result) -> bool:
+    """True for the status (from lstat) of a symbolic link, or on Windows of a junction or other
+    name-surrogate reparse point: Path.is_symlink() is false for a junction, and is_dir(),
+    open() and os.replace() all follow one."""
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_reparse_tag", 0) & NAME_SURROGATE)
+
+
+def is_link(path: Path) -> bool:
+    """True when path itself is a link (see is_link_status); False when it is missing."""
+    try:
+        return is_link_status(os.lstat(path))
+    except OSError:
+        return False
 
 
 def _reject_constant(name: str) -> None:
