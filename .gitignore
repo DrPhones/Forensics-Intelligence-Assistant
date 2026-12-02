@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Local case data and evidence never belong in this repository
+cases/
+*.fia-case/
+evidence-local/
+demo/
+
+# Secrets and personal settings
+.env
+.env.*
+.claude/settings.local.json
+
+# OS
+.DS_Store
+Thumbs.db
