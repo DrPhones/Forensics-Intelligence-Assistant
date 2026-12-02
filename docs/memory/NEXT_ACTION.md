@@ -18,8 +18,8 @@
 **Engine protocol v2 and the first iLEAPP adapter, on synthetic data.**
 
 Acceptance criteria:
-- Protocol v2 adds input schemas, structured error codes and compatibility information (KI-005),
-  with v1 engines still passing.
+- ~~Protocol v2 adds input schemas, structured error codes and compatibility information
+  (KI-005), with v1 engines still passing.~~ Done: `fia.engine/2`, `tests/test_fia_protocol_v2.py`.
 - An ADR for subprocess adapters (timeout, separate venv, read-only copy, output parsing).
 - One iLEAPP module run through the adapter against a synthetic iOS fixture. Its output becomes
   FIA artifacts with provenance that includes the iLEAPP version and commit.

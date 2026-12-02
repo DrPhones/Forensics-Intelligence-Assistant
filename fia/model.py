@@ -165,3 +165,5 @@ class EngineOutput:
     timeline: list[TimelineEvent] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     stats: dict = field(default_factory=dict)
+    # Protocol v2: structured diagnostics (fia.engines.base.Diagnostic). v1 engines leave it empty.
+    diagnostics: list = field(default_factory=list)

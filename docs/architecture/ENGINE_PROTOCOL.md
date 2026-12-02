@@ -1,38 +1,132 @@
-# FIA Universal Engine Protocol, version 1 (`fia.engine/1`)
+# FIA Universal Engine Protocol, versions 1 and 2 (`fia.engine/1`, `fia.engine/2`)
 
-Source of truth: `fia/engines/base.py`. This document explains it; if they disagree, the code wins
-and this document is a bug.
+Source of truth: `fia/engines/base.py` (contract) and `fia/analysis.py` (the runner that enforces
+it). This document explains them; if they disagree, the code wins and this document is a bug.
+
+Both versions are supported side by side. The built-in engines use version 1 and write
+`fia.engine-result/1` results. New engines, and every adapter for an external tool, use version 2.
+Cases created by Genesis (results without `elapsed_seconds` or `limits.max_seconds`) still report
+and verify; `tests/test_fia_protocol_v2.py` keeps that true.
 
 ## Contract
 
 ```python
 class Engine(Protocol):
-    manifest: EngineManifest
+    manifest: EngineManifest | EngineManifestV2
     def run(self, context: EngineContext) -> EngineOutput: ...
 ```
 
 `EngineContext` gives the engine `evidence_id`, `evidence_sha256`, `path` (the read-only working
-copy) and `limits`. The engine returns an `EngineOutput`: `status`, `artifacts`, `timeline`,
-`warnings`, `stats`.
+copy), `limits`, and two values for stopping early: `deadline` (a `time.monotonic()` value) and
+`cancel` (a `threading.Event`). `context.stop_reason()` returns `"engine.cancelled"`,
+`"limit.time"` or `None`. Cancellation takes precedence over the deadline. The engine returns an
+`EngineOutput`: `status`, `artifacts`, `timeline`, `warnings`, `stats` and, in version 2,
+`diagnostics`.
 
 ### Status values
 
 | Status | Meaning |
 |---|---|
 | `ok` | Extraction completed without warnings. |
-| `partial` | Results produced, with warnings (missing values, truncation, limits reached). |
+| `partial` | Results produced, with warnings (missing values, truncation, limits reached, stopped early). |
 | `unsupported` | The input is valid but not something this engine handles (for example, a different schema). |
 | `error` | The input is unreadable or corrupt, or the engine failed. No results are kept. |
 
-The analysis runner is the engine boundary. It turns any of these into an `error` result with no
-artifacts, and the run continues with the next engine: an exception from `run`, a status not in
-the table above, output that cannot be stored as JSON exactly (bytes, NaN, infinity, mixed-type
-keys), and output whose result file would exceed 64 MiB (the limit `report` and `verify` read
-back). The built-in engines keep within `max_output_bytes`, so the last case applies only to an
-engine that ignores its budget. It records the exception type only, not the message, which could contain paths
-or evidence content.
+## The runner is the engine boundary
 
-## Manifest fields
+For both versions the runner turns each of these into an `error` result with no artifacts, and
+the run continues with the next engine: an exception from `run`, a status not in the table above,
+output that cannot be stored as JSON exactly (bytes, NaN, infinity, mixed-type keys), and output
+whose result file would exceed 64 MiB (the limit `report` and `verify` read back). The built-in
+engines keep within `max_output_bytes`, so the last case applies only to an engine that ignores
+its budget. The runner records the exception type only, not the message, which could contain
+paths or evidence content. Every result records `elapsed_seconds` (wall clock for the run).
+
+For version 2 the runner also refuses, as `engine.invalid_output`, output that breaks these rules:
+
+1. Every diagnostic is a `Diagnostic` object (a registered code, a severity, a message).
+2. `ok` has no `warning` or `error` diagnostic.
+3. `partial`, `unsupported` and `error` have at least one `warning` or `error` diagnostic, so
+   every degraded result says why with a code.
+4. `unsupported` and `error` carry no artifacts or timeline events.
+
+An engine whose `protocol` is neither version is not run; its result is an error with
+`engine.unsupported_protocol`.
+
+## Time and cancellation
+
+`Limits.max_seconds` (default 300) bounds one engine run. For a version 2 engine the runner uses
+the smaller of `Limits.max_seconds` and the manifest's `resources.timeout_seconds`. It sets
+`context.deadline` before calling `run`.
+
+- `cancellation: "cooperative"`: the engine checks `context.stop_reason()` between units of work
+  (rows, nodes) and stops when it returns a code, reporting that code as a `warning` diagnostic
+  and status `partial`. The runner cannot interrupt Python code that does not check.
+- `cancellation: "process-kill"`: for adapters that run an external tool. The adapter starts the
+  tool as a child process and kills it when the deadline passes (`tool.timeout`).
+- `partial_results: "keep"` keeps what was gathered before a `limit.time` or `engine.cancelled`
+  stop. `"discard"` makes the runner replace the result with an error carrying that code and no
+  artifacts, for engines whose partial output would mislead.
+
+Version 1 engines get the same deadline. The built-in engines do not check it yet: their row,
+node and byte budgets bound them, and a time budget for one SQLite query is KI-003.
+
+## Version 2 manifest (`EngineManifestV2`)
+
+Validated when it is created; an invalid manifest raises `FIAError` at import, so it cannot be
+registered.
+
+| Required field | `EngineManifestV2` field | Rule |
+|---|---|---|
+| Engine ID | `engine_id` | Dotted, lowercase |
+| Engine name and version | `name`, `version` | Semantic version of the engine |
+| Parser version | `parser_version` | Version of the parsing logic, or of the upstream parser an adapter runs |
+| Supported evidence types | `evidence_types` | Non-empty |
+| Versioned input schema | `input_schema` | `fia.<name>/<n>`, for example `fia.input.sqlite/1` |
+| Versioned output schema | `output_schema` | Always `fia.engine-result/2` |
+| Capability manifest | `capabilities` | Non-empty list of the artifact kinds the engine can produce |
+| Compatibility manifest | `compatibility` | `protocols` (must include `fia.engine/2`), `min_core_version`, `tested_with` (input or tool versions tested) |
+| Resource limits | `resources.limits_used` | The `Limits` fields the engine honours; must include `max_seconds` |
+| Timeout policy | `resources.timeout_seconds` | Finite and positive |
+| Cancellation policy | `resources.cancellation` | `cooperative` or `process-kill` |
+| Partial result policy | `resources.partial_results` | `keep` or `discard` |
+| Engine provenance | `upstream` | `UpstreamSource(name, version, commit, url, license)` for an adapter; `None` for FIA's own engines |
+| Validation status | `validation_status` | `synthetic-data-only`, `reference-dataset-validated` or `independently-reviewed` |
+| License metadata | `license` (+ `upstream.license`) | SPDX identifier |
+| Limitations | `limitations` | Non-empty; copied into every report |
+| Platforms, permissions | `platforms`, `permissions` | As in version 1 |
+| Structured error codes | `Diagnostic` and `DIAGNOSTIC_CODES` | See below |
+
+The whole manifest is stored in every result (`engine`), so a result says which code, parser and
+upstream commit produced it.
+
+## Diagnostics (version 2)
+
+A `Diagnostic` has a `code` from `DIAGNOSTIC_CODES`, a `severity` (`info`, `warning`, `error`)
+and a `message` of at most 500 characters. The code says what happened; the message adds detail
+and must not quote evidence content or local paths. The runner copies each `warning` and `error`
+diagnostic into `warnings` as `"code: message"`, so reports written for version 1 still show it.
+
+| Family | Codes |
+|---|---|
+| Input | `input.unsupported`, `input.corrupt`, `input.too_large` |
+| Limits | `limit.rows`, `limit.text`, `limit.nodes`, `limit.depth`, `limit.output`, `limit.time` |
+| Values | `value.missing`, `value.undecodable`, `value.invalid` |
+| Engine (set by the runner) | `engine.exception`, `engine.invalid_output`, `engine.output_too_large`, `engine.unsupported_protocol`, `engine.cancelled` |
+| External tool (adapters) | `tool.missing`, `tool.missing_dependency`, `tool.timeout`, `tool.failed`, `tool.malformed_output`, `tool.empty_output`, `tool.excessive_output` |
+
+Adding a code is a protocol change: add it to `DIAGNOSTIC_CODES` with its meaning and to this
+table, in the same commit.
+
+## Result schemas
+
+`fia.engine-result/1` holds `schema`, `evidence_id`, `evidence_sha256`, `engine` (the manifest),
+`started_at`, `finished_at`, `limits`, `status`, `stats`, `warnings`, `artifacts`, `timeline` and,
+from 0.2, `elapsed_seconds`. `fia.engine-result/2` adds `diagnostics`. Readers treat
+`elapsed_seconds`, `limits.max_seconds` and `diagnostics` as optional, because results written
+before 0.2 do not have them.
+
+## Version 1 manifest (`EngineManifest`)
 
 | Required field | `EngineManifest` field | Genesis value / note |
 |---|---|---|
@@ -47,12 +141,10 @@ or evidence content.
 | Test Status | `test_status` | `synthetic-data-only` |
 | License | `license` | `Apache-2.0` for FIA engines |
 | Protocol version | `protocol` | `fia.engine/1` |
-| Resource Requirements | `Limits` (runner-supplied) | Row cap, text cap, plist size, node and depth caps, output budget in bytes |
+| Resource Requirements | `Limits` (runner-supplied) | Row cap, text cap, plist size, node and depth caps, output budget in bytes, time |
 | Provenance | `Provenance` on every artifact and event | |
-| Error Schema | `status` + `warnings` | A structured error code list is a gap (KI-005) |
-| Input Schema | Implicit per evidence type | Formal input schemas are a gap (KI-005) |
+| Error Schema | `status` + `warnings` | Structured codes need version 2 |
 | Integrity Information | Custody `analysis.completed` (result SHA-256, working copy verified) | |
-| Compatibility Information | Not yet modeled | Gap (KI-005) |
 
 ## Obligations
 
@@ -60,7 +152,8 @@ or evidence content.
    `PRAGMA query_only`). The runner re-hashes the working copy before and after every engine and
    stops the analysis if it changed.
 2. **No side effects.** No writes, network, subprocesses or environment reads.
-3. **Bounded.** Respect `Limits`. Report truncation as a warning and `partial`.
+3. **Bounded.** Respect `Limits`. Report truncation as a warning and `partial` (in version 2,
+   as a `limit.*` diagnostic).
    `max_plist_nodes` counts every node visited, containers included. A structure referenced from
    several places counts each time it is reached, so shared references cannot multiply the work.
    A plist branch nested deeper than `max_plist_depth`, or whose displayed key path would be
@@ -109,12 +202,14 @@ or evidence content.
 
 Follow `.claude/skills/fia-parser-development/SKILL.md`: write synthetic fixtures first, then
 tests (normal, corrupt, unsupported, limits, read-only), then the engine, then register it in
-`fia/engines/__init__.py`. An independent review is required before merge.
+`fia/engines/__init__.py`. A new engine uses version 2 and checks `context.stop_reason()`
+between units of work. An independent review is required before merge.
 
 ## External engines (roadmap 0.2)
 
 External tools (iLEAPP, ALEAPP) will be wrapped by adapter engines that run the tool as a
 subprocess in its own environment, on a copy of the working copy, with a timeout. The adapters
-convert the tool's output into FIA artifacts and record the tool's name, version and commit in
-the manifest. The subprocess is the only exception to "no subprocesses". It is confined to adapter
+convert the tool's output into FIA artifacts and record the tool's name, version, commit and
+license in `upstream`. They use version 2 with `cancellation: "process-kill"` and report tool
+failures with the `tool.*` codes. The subprocess is the only exception to "no subprocesses". It is confined to adapter
 engines and needs its own ADR.

@@ -80,6 +80,7 @@ def build_report(case_dir) -> dict:
                          for item in items],
             "engine_runs": [{"evidence_id": result["evidence_id"], "engine": result["engine"],
                              "status": result["status"], "warnings": result["warnings"],
+                             "diagnostics": result.get("diagnostics", []),
                              "stats": result["stats"]} for result in results],
             "artifacts": [artifact for result in results for artifact in result["artifacts"]],
             "timeline": timeline,

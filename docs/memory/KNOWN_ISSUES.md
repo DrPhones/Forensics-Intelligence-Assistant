@@ -9,7 +9,7 @@ evidence (commit plus test).
 | KI-002 | The owner's development machine (Windows, GPU, WSL, Docker, Ollama) not audited | Hardware and tool assumptions unverified | Owner runs `python scripts/environment_audit.py` and shares the JSON |
 | KI-003 | No time limit on a single SQLite query | A hostile database could make a query slow | `sqlite3` progress handler with a budget, plus a test |
 | KI-004 | Claude Code plugins not installed | Planned plugin support not active | Owner runs the install commands in the tooling registry locally |
-| KI-005 | Engine protocol lacks formal input schemas, structured error codes and compatibility info | Weaker contract for third-party adapters | Protocol v2 before the first adapter (0.2) |
+| KI-005 | ~~Engine protocol lacks formal input schemas, structured error codes and compatibility info~~ **Closed for new engines** by protocol `fia.engine/2`: versioned input and output schemas, a capability and compatibility manifest, resource, timeout, cancellation and partial-result policies, upstream provenance, validation status and registered diagnostic codes, enforced by the runner. The built-in engines stay on version 1 until they are migrated. Tests: `tests/test_fia_protocol_v2.py` | — | — |
 | KI-006 | CASE/UCO mapping is a design note, not validated | Export may not conform | Build an exporter and validate with CASE tooling |
 | KI-007 | No automated secret scanning in CI | Relies on review | Add a pinned secret-scanning step (owner decision on the tool) |
 | KI-008 | SQLite acquisition copies the main file only; WAL and journal files are noted, not acquired | Recent uncommitted records may be missed | Multi-file acquisition with a parent/child evidence relation |

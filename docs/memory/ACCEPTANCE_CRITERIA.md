@@ -12,7 +12,7 @@ Unmet criteria are listed as such, with the reason and what completes them.
 | 6 | Resumable engineering memory | Met | `CLAUDE.md`, `AGENTS.md`, `docs/memory/` |
 | 7 | Open-source registry | Met | `docs/registries/OPEN_SOURCE_REGISTRY.md` |
 | 8 | Skills, Plugins and MCP registry | Met | `docs/registries/TOOLING_REGISTRY.md` |
-| 9 | Clear engine contracts | Met (v1, gaps listed) | `docs/architecture/ENGINE_PROTOCOL.md`, KI-005 |
+| 9 | Clear engine contracts | Met (v1 and v2) | `docs/architecture/ENGINE_PROTOCOL.md`, `tests/test_fia_protocol_v2.py` |
 | 10 | Initial unified data model | Met (initial) | `docs/architecture/DATA_SCHEMA.md` |
 | 11 | Threat model | Met | `docs/security/THREAT_MODEL.md` |
 | 12 | Synthetic test data | Met | `fia/synthetic.py` |
